@@ -1,9 +1,9 @@
 import { SupabaseSyncAdapter } from './cloud-adapter.mjs';
-import { SyncEngine } from './engine.mjs?v=sync-diagnostics-v1';
+import { SyncEngine } from './engine.mjs?v=sync-context-guard-v1';
 import { conflictPresentation } from './entities.mjs';
-import { LocalSyncState, syncDiagnosticSummary } from './local-state.mjs?v=sync-diagnostics-v1';
+import { LocalSyncState, syncDiagnosticSummary } from './local-state.mjs?v=sync-context-guard-v1';
 import { premiumSyncAvailable } from './premium-access.mjs';
-import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from './support-diagnostics.mjs?v=sync-diagnostics-v1';
+import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from './support-diagnostics.mjs?v=sync-context-guard-v1';
 
 const state = new LocalSyncState();
 const status = document.querySelector('#syncStatus');
@@ -73,6 +73,14 @@ document.querySelector('#syncCopySupport').addEventListener('click', async () =>
   }
 });
 
+function bindingCompatible() {
+  return !state.state.homesteadId || state.state.homesteadId === context?.homesteadId;
+}
+
+function cloudConnected() {
+  return Boolean(context?.session && context?.homesteadId && engine !== offlineEngine && bindingCompatible());
+}
+
 function recoveryPending() {
   return engine.hasPendingCloudRecovery(context?.homesteadId);
 }
@@ -99,7 +107,10 @@ window.RegulaRusticaSync = Object.freeze({
     await connectPromise;
     if (!context?.homesteadId) throw new Error('The shared Homestead is not connected yet.');
     if (!premiumSyncAvailable(context)) throw new Error('Premium is required for Cloud Sync. Your changes remain saved on this device.');
+    if (!cloudConnected() || !navigator.onLine) throw new Error('Cloud synchronization is not available for this device.');
+    const generation = contextGeneration;
     await engine.initialize('upload', context.homesteadId);
+    if (generation !== contextGeneration) return;
     firstCase = null;
     startAttachmentSync();
     render('ready');
@@ -107,6 +118,8 @@ window.RegulaRusticaSync = Object.freeze({
 });
 
 function message(kind, error) {
+  if (!bindingCompatible() && context?.homesteadId) return 'This device contains a different Homestead. Sync is stopped to protect both datasets.';
+  if (!context?.session || !context?.homesteadId) return 'Cloud synchronization is disconnected. Changes remain saved on this device.';
   if (context?.homesteadId && !premiumSyncAvailable(context)) return 'Premium required for Cloud Sync. Changes remain saved on this device.';
   const waiting = state.state.outbox.length;
   const conflicts = state.state.conflicts.filter(item => item.status === 'unresolved').length;
@@ -134,6 +147,8 @@ function message(kind, error) {
 }
 
 function headerStatusSnapshot(kind) {
+  if (!bindingCompatible() && context?.homesteadId) return { state: 'issue', label: 'Sync stopped', detail: 'Different Homestead · local work is safe' };
+  if (!context?.session) return { state: 'local', label: 'Local only', detail: 'Saved on this device' };
   if (context?.homesteadId && !premiumSyncAvailable(context)) return { state: 'issue', label: 'Sync paused', detail: 'Premium needed · local work is safe' };
   const conflicts = state.state.conflicts.some(item => item.status === 'unresolved');
   const blocked = state.state.outbox.some(item => ['blocked', 'dependency'].includes(item.status));
@@ -173,10 +188,9 @@ function render(kind = 'ready', error = null) {
   if (!state.state.outbox.length && !state.state.conflicts.some(item => item.status === 'unresolved') && ['ready', 'synced'].includes(kind)) lastSyncFailure = null;
   latestAttempt.hidden = !lastSyncFailure;
   latestAttempt.textContent = latestAttempt.hidden ? '' : `A recent sync attempt stopped: ${lastSyncFailure} Your queued changes remain on this device. Any older item error is listed below.`;
-  renderSupportDetails();
   renderHeaderStatus(kind);
   const recoveryInProgress = recoveryPending();
-  status.classList.toggle('error', kind === 'problem' || kind === 'attention' || (recoveryInProgress && kind !== 'syncing') || state.state.outbox.some(item => item.status === 'blocked'));
+  status.classList.toggle('error', !bindingCompatible() || kind === 'problem' || kind === 'attention' || (recoveryInProgress && kind !== 'syncing') || state.state.outbox.some(item => item.status === 'blocked'));
   syncNow.classList.toggle('hidden', !premiumSyncAvailable(context) || !state.state.initialSyncCompleted || recoveryInProgress);
   syncRecovery.classList.toggle('hidden', !premiumSyncAvailable(context) || (!state.state.initialSyncCompleted && !recoveryInProgress));
   recoveryActions.classList.toggle('hidden', !premiumSyncAvailable(context) || !recoveryInProgress);
@@ -197,8 +211,9 @@ function render(kind = 'ready', error = null) {
     button.classList.toggle('hidden', !button.dataset.cases.includes(firstCase));
   });
   [syncNow, syncResetFromCloud, retryCloudRecovery, ...actions.querySelectorAll('[data-cases]')].forEach(button => {
-    button.disabled = !premiumSyncAvailable(context) || actionInProgress || kind === 'syncing' || !navigator.onLine;
+    button.disabled = !premiumSyncAvailable(context) || !cloudConnected() || actionInProgress || kind === 'syncing' || !navigator.onLine;
   });
+  renderSupportDetails();
   const diagnostics = syncDiagnosticSummary(state.state);
   syncDiagnostics.classList.toggle('hidden', diagnostics.total === 0);
   if (diagnostics.total) {
@@ -242,7 +257,7 @@ function render(kind = 'ready', error = null) {
       button.className = `btn ${style}`;
       button.dataset.choice = choice;
       button.textContent = label;
-      button.disabled = !premiumSyncAvailable(context) || actionInProgress;
+      button.disabled = !premiumSyncAvailable(context) || !cloudConnected() || !navigator.onLine || actionInProgress;
       button.addEventListener('click', () => run(() => engine.resolveConflict(conflict.id, choice)));
       choices.appendChild(button);
     });
@@ -265,7 +280,7 @@ function render(kind = 'ready', error = null) {
 }
 
 async function run(action, { manual = false } = {}) {
-  if (actionInProgress || !premiumSyncAvailable(context)) return;
+  if (actionInProgress || !premiumSyncAvailable(context) || !cloudConnected() || !navigator.onLine) return;
   const generation = contextGeneration;
   actionInProgress = true;
   if (manual) { lastSyncFailure = null; lastManualAttempt = { startedAt: new Date().toISOString(), finishedAt: null, outcome: 'running' }; }
@@ -282,22 +297,24 @@ async function run(action, { manual = false } = {}) {
 }
 
 function canSync() {
-  return navigator.onLine && premiumSyncAvailable(context) && state.state.initialSyncCompleted && !recoveryPending();
+  return navigator.onLine && premiumSyncAvailable(context) && cloudConnected() && state.state.initialSyncCompleted && !recoveryPending();
 }
 
-function startAttachmentSync() {
+function startAttachmentSync(generation = contextGeneration) {
+  if (generation !== contextGeneration) return null;
   if (attachmentRun || !canSync() || !window.RegulaRustica?.syncLocalAttachments) return attachmentRun;
+  const attachedEngine = engine;
   attachmentRun = window.RegulaRustica.syncLocalAttachments({ requireAll: false })
     .catch(() => null)
     .finally(() => {
       attachmentRun = null;
-      if (canSync()) run(() => engine.sync());
+      if (generation === contextGeneration && engine === attachedEngine && canSync()) run(() => attachedEngine.sync());
     });
   return attachmentRun;
 }
 
 function scheduleSync({ retryBlocked = false } = {}) {
-  const canContinueRecovery = () => navigator.onLine && premiumSyncAvailable(context) && engine.canResumeCloudRecovery(context?.homesteadId);
+  const canContinueRecovery = () => navigator.onLine && premiumSyncAvailable(context) && cloudConnected() && engine.canResumeCloudRecovery(context?.homesteadId);
   if (!canSync() && !canContinueRecovery()) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
@@ -330,8 +347,7 @@ async function connect(nextContext) {
     return;
   }
   if (state.state.homesteadId && state.state.homesteadId !== context.homesteadId) {
-    status.textContent = 'This device contains a different Homestead. Sync is stopped to protect both datasets.';
-    status.classList.add('error');
+    render('attention');
     return;
   }
   engine = new SyncEngine({
@@ -350,6 +366,7 @@ async function connect(nextContext) {
     await run(() => engine.resumeQueuedSync(context.homesteadId));
   } else await run(async () => {
     const inspection = await engine.inspectFirstSync(context.homesteadId);
+    if (generation !== contextGeneration) return;
     firstCase = inspection.case;
     render('ready');
   });
@@ -383,12 +400,12 @@ setInterval(() => {
 }, 60000);
 
 syncNow.addEventListener('click', () => {
-  if (!context?.homesteadId) return;
+  if (!canSync()) return;
   run(() => engine.sync({ retryBlocked: true }), { manual: true });
   startAttachmentSync();
 });
 function confirmCloudReplacement() {
-  if (actionInProgress || !premiumSyncAvailable(context) || !context?.homesteadId || !navigator.onLine) return;
+  if (actionInProgress || !premiumSyncAvailable(context) || !cloudConnected() || !navigator.onLine) return;
   const confirmed = window.confirm('Are you sure? This will discard this device\'s queued changes, conflicts, retry history, sync mappings, and local working copy, then establish the current cloud Homestead as its clean baseline. Cloud data will not be deleted. A safety backup will be saved first.');
   if (!confirmed) return;
   window.RegulaRusticaLocal.exportBackup();
@@ -404,17 +421,20 @@ headerStatus?.addEventListener('click', () => {
   requestAnimationFrame(() => document.querySelector('[data-settings-category="cloud"]')?.click());
 });
 document.querySelector('#syncUpload').addEventListener('click', () => run(async () => {
+  const generation = contextGeneration;
   await engine.initialize('upload', context.homesteadId);
-  startAttachmentSync();
+  startAttachmentSync(generation);
 }));
 document.querySelector('#syncDownload').addEventListener('click', () => run(() => engine.initialize('download', context.homesteadId)));
 document.querySelector('#syncUseCloud').addEventListener('click', () => {
+  if (!cloudConnected() || !navigator.onLine || !premiumSyncAvailable(context) || actionInProgress) return;
   window.RegulaRusticaLocal.exportBackup();
   run(() => engine.initialize('cloud', context.homesteadId));
 });
 document.querySelector('#syncInitializeEmpty').addEventListener('click', () => run(async () => {
+  const generation = contextGeneration;
   await engine.initialize('empty', context.homesteadId);
-  startAttachmentSync();
+  startAttachmentSync(generation);
 }));
 document.querySelector('#syncCancel').addEventListener('click', () => { document.querySelector('#accountCloudDeviceDetails').close(); });
 
