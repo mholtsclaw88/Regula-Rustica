@@ -325,6 +325,25 @@ function normalizeOnboarding(value = {}) {
   };
 }
 
+function normalizeSavedIdentity(value = {}) {
+  return {
+    homesteadName: String(value.homesteadName || 'My Homestead'),
+    homesteadMotto: String(value.homesteadMotto || ''),
+    homesteadLocation: String(value.homesteadLocation || ''),
+    homesteadLogo: normalizeHomesteadLogo(value.homesteadLogo),
+    homesteadLogoCrop: normalizeProfileCrop(value.homesteadLogoCrop)
+  };
+}
+
+function normalizeIdentityPending(value) {
+  if (value?.version !== 1) value = {};
+  const entries = value?.version === 1 && value.homesteads && typeof value.homesteads === 'object' && !Array.isArray(value.homesteads) ? value.homesteads : {};
+  return { version: 1, activeHomesteadId: String(value?.activeHomesteadId || ''), homesteads: Object.fromEntries(
+    Object.entries(entries).filter(([id, entry]) => id && entry?.identity && typeof entry.identity === 'object' && !Array.isArray(entry.identity))
+      .map(([id, entry]) => [id, { identity: normalizeSavedIdentity(entry.identity), savedAt: String(entry.savedAt || '') }])
+  ) };
+}
+
 function normalizeData(source = {}, options = {}) {
   const sourceVersion = Number(source.schemaVersion || source.version || 0);
   const events = asArray(source.events).map(normalizeEvent);
@@ -351,6 +370,7 @@ function normalizeData(source = {}, options = {}) {
       homesteadLocation: source.settings?.homesteadLocation || '',
       homesteadLogo: normalizeHomesteadLogo(source.settings?.homesteadLogo),
       homesteadLogoCrop: normalizeProfileCrop(source.settings?.homesteadLogoCrop),
+      ...(source.settings?.identityPending?.version === 1 ? { identityPending: normalizeIdentityPending(source.settings.identityPending) } : {}),
       onboarding: normalizeOnboarding(source.settings?.onboarding)
     },
     records,
@@ -738,6 +758,9 @@ let attachmentSyncPromise = null;
 let journalFilter = 'all';
 let profileCropAttachmentId = null;
 let pendingHomesteadLogoFile = null;
+let preparedHomesteadLogo = null;
+let identitySaveInProgress = false;
+let identityContextDeferred = false;
 let removeHomesteadLogoRequested = false;
 let homesteadLogoPreviewUrl = '';
 let homesteadLogoCropDraft = normalizeProfileCrop(data.settings.homesteadLogoCrop);
@@ -2163,25 +2186,100 @@ function cloudHomesteadIdentity(row, currentLogo = null) {
   };
 }
 
-function applyCloudHomesteadContext(context) {
+function identityPremium(context) {
+  return Boolean(context?.premium?.status === 'active' && context.premium.plan_key === 'premium'
+    && (!context.premium.ends_at || Date.parse(context.premium.ends_at) > Date.now()));
+}
+
+function identityAccessStillMatches(context) {
+  const current = window.REGULA_RUSTICA_CLOUD_CONTEXT;
+  return Boolean(context?.homesteadId && current?.homesteadId === context.homesteadId
+    && current?.session?.user?.id === context.session?.user?.id && current?.session
+    && current.canManageHomestead && identityPremium(current) && navigator.onLine);
+}
+
+function renderIdentityPending(context = window.REGULA_RUSTICA_CLOUD_CONTEXT) {
+  const state = normalizeIdentityPending(data.settings.identityPending);
+  const id = context?.homesteadId || state.activeHomesteadId;
+  const pending = Object.hasOwn(state.homesteads, id) ? state.homesteads[id] : null;
+  const detail = $('#homesteadIdentityPendingDetail');
+  const discard = $('#discardPendingHomesteadIdentity');
+  detail.classList.toggle('hidden', !pending);
+  discard.classList.toggle('hidden', !pending || !context?.homesteadIdentity || context.homesteadId !== id);
+  $('#saveHomesteadIdentity').textContent = pending && context?.canManageHomestead && identityPremium(context) && navigator.onLine
+    ? 'Retry shared update' : 'Save identity';
+  if (!pending) { $('#homesteadIdentityStatus').textContent = ''; $('#homesteadIdentityStatus').classList.remove('error'); return; }
+  $('#homesteadIdentityStatus').textContent = identityPremium(context)
+    ? 'Identity saved on this device. A shared update is still pending confirmation.'
+    : 'Identity saved on this device. The shared Homestead has not been updated.';
+  $('#homesteadIdentityStatus').classList.remove('error');
+  const shared = context?.homesteadIdentity;
+  const next = !context?.homesteadId ? 'Sign in to the same Homestead to share these edits.'
+    : !context.canManageHomestead ? 'Only a Steward can retry the shared update.'
+    : !identityPremium(context) ? 'Premium is required to share these edits. They will stay here when Premium is activated.'
+    : !navigator.onLine ? 'Reconnect, then choose Retry shared update.'
+    : 'Choose Retry shared update to replace the shared identity with these saved edits, or Use shared identity to discard them.';
+  detail.textContent = `${next}${shared ? ` Shared copy: ${shared.name || 'My Homestead'} · ${shared.motto || 'No motto'} · ${shared.location || 'No location'}.` : ''}`;
+}
+
+async function persistIdentitySettings(settings, source) {
+  const before = normalizeSavedIdentity(data.settings);
+  const previousPending = data.settings.identityPending;
+  try { await saveData({ ...data, settings }, source); }
+  catch (error) {
+    data.settings = { ...data.settings, ...before };
+    if (previousPending) data.settings.identityPending = previousPending;
+    else delete data.settings.identityPending;
+    // A failed identity save is not a durable pending edit. Keep entered form
+    // values visible while restoring the prior identity in the staged Farm Book.
+    try { await appStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {}
+    throw error;
+  }
+}
+
+function resetIdentityLogoDraft() {
+  pendingHomesteadLogoFile = null;
+  preparedHomesteadLogo = null;
+  removeHomesteadLogoRequested = false;
+  $('#homesteadLogoInput').value = '';
+  if (homesteadLogoPreviewUrl) URL.revokeObjectURL(homesteadLogoPreviewUrl);
+  homesteadLogoPreviewUrl = '';
+}
+
+function setIdentityControlAccess(context) {
   const connected = Boolean(context?.homesteadId);
   const editable = !connected || Boolean(context.canManageHomestead);
-  ['homesteadName', 'homesteadMotto', 'homesteadLocation', 'homesteadLogoInput', 'removeHomesteadLogo', 'saveHomesteadIdentity']
-    .forEach(id => { if ($(`#${id}`)) $(`#${id}`).disabled = !editable; });
+  ['homesteadName', 'homesteadMotto', 'homesteadLocation', 'homesteadLogoInput', 'homesteadLogoZoom', 'removeHomesteadLogo', 'saveHomesteadIdentity']
+      .forEach(id => { if ($(`#${id}`)) $(`#${id}`).disabled = identitySaveInProgress || !editable; });
   $('#homesteadIdentityPermission').classList.toggle('hidden', editable);
+  $('#discardPendingHomesteadIdentity').disabled = identitySaveInProgress;
+  $('#homesteadForm').setAttribute('aria-busy', String(identitySaveInProgress));
+}
+
+function applyCloudHomesteadContext(context) {
+  setIdentityControlAccess(context);
+  if (identitySaveInProgress) { identityContextDeferred = true; return; }
   const onboardingCloudSetup = data.settings.onboarding?.completed === false
     && data.settings.onboarding.mode === 'shared'
     && data.settings.onboarding.step <= 4;
   if (onboardingCloudSetup) return;
-  if (!context?.homesteadIdentity) return;
+  if (!context?.homesteadIdentity) { renderIdentityPending(context); return; }
+  const pending = normalizeIdentityPending(data.settings.identityPending);
+  const boundary = pending.activeHomesteadId !== context.homesteadId;
+  if (boundary) resetIdentityLogoDraft();
+  const retained = Object.hasOwn(pending.homesteads, context.homesteadId) ? pending.homesteads[context.homesteadId] : null;
   const next = {
-    ...cloudHomesteadIdentity(context.homesteadIdentity, data.settings.homesteadLogo),
-    onboarding: data.settings.onboarding
+    ...data.settings,
+    ...(retained?.identity || cloudHomesteadIdentity(context.homesteadIdentity, boundary ? null : data.settings.homesteadLogo)),
+    identityPending: { ...pending, activeHomesteadId: context.homesteadId }
   };
+  renderIdentityPending(context);
   if (JSON.stringify(next) === JSON.stringify(data.settings)) return;
   data.settings = next;
   homesteadLogoCropDraft = normalizeProfileCrop(next.homesteadLogoCrop);
-  saveData(data, 'cloud-identity');
+  saveData(data, 'cloud-identity').then(() => {
+    if (window.REGULA_RUSTICA_CLOUD_CONTEXT?.homesteadId === context.homesteadId) renderIdentityPending(window.REGULA_RUSTICA_CLOUD_CONTEXT);
+  }).catch(error => console.warn('The refreshed Homestead identity could not be saved.', error));
 }
 
 function field(labelText, name, type = 'text', value = '', options = []) {
@@ -3484,12 +3582,12 @@ $('#homesteadLogoZoom').addEventListener('input', event => {
 });
 let homesteadLogoCropDrag = null;
 $('#homesteadLogoCropPreview').addEventListener('pointerdown', event => {
-  if ($('#homesteadLogoPreview').hidden) return;
+  if ($('#homesteadLogoPreview').hidden || $('#homesteadLogoZoom').disabled) return;
   homesteadLogoCropDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, crop: { ...homesteadLogoCropDraft } };
   event.currentTarget.setPointerCapture(event.pointerId);
 });
 $('#homesteadLogoCropPreview').addEventListener('pointermove', event => {
-  if (!homesteadLogoCropDrag || homesteadLogoCropDrag.pointerId !== event.pointerId) return;
+  if ($('#homesteadLogoZoom').disabled || !homesteadLogoCropDrag || homesteadLogoCropDrag.pointerId !== event.pointerId) return;
   const bounds = event.currentTarget.getBoundingClientRect();
   homesteadLogoCropDraft = normalizeProfileCrop({
     ...homesteadLogoCropDraft,
@@ -3505,69 +3603,113 @@ $('#homesteadLogoCropPreview').addEventListener('pointerup', endHomesteadLogoCro
 $('#homesteadLogoCropPreview').addEventListener('pointercancel', endHomesteadLogoCropDrag);
 $('#homesteadForm').addEventListener('submit', async event => {
   event.preventDefault();
+  if (identitySaveInProgress) return;
   const status = $('#homesteadIdentityStatus');
   const context = window.REGULA_RUSTICA_CLOUD_CONTEXT;
+  const pending = normalizeIdentityPending(data.settings.identityPending);
+  const targetId = context?.homesteadId || pending.activeHomesteadId;
   const oldLogo = normalizeHomesteadLogo(data.settings.homesteadLogo);
-  const next = {
+  const next = normalizeSavedIdentity({
     homesteadName: $('#homesteadName').value.trim() || 'My Homestead',
     homesteadMotto: $('#homesteadMotto').value.trim(),
     homesteadLocation: $('#homesteadLocation').value.trim(),
     homesteadLogo: removeHomesteadLogoRequested ? null : oldLogo,
-    homesteadLogoCrop: normalizeProfileCrop(homesteadLogoCropDraft)
-  };
-  $('#saveHomesteadIdentity').disabled = true;
+    homesteadLogoCrop: homesteadLogoCropDraft
+  });
+  identitySaveInProgress = true;
+  setIdentityControlAccess(context);
   status.textContent = 'Saving Homestead identity…';
   status.classList.remove('error');
   let savedLocally = false;
+  let sharedSaved = false;
+  const withPending = identity => ({ ...data.settings, ...identity,
+    ...(targetId ? { identityPending: { ...normalizeIdentityPending(data.settings.identityPending), activeHomesteadId: targetId,
+      homesteads: { ...normalizeIdentityPending(data.settings.identityPending).homesteads, [targetId]: { identity, savedAt: nowIso() } } } } : {})
+  });
   try {
-    const premium = context?.premium;
-    const cloudIdentityEnabled = Boolean(context?.homesteadId && premium?.status === 'active'
-      && premium.plan_key === 'premium'
-      && (!premium.ends_at || Date.parse(premium.ends_at) > Date.now()));
     if (context?.homesteadId && !context.canManageHomestead) throw new Error('Only a Steward can change shared Homestead identity.');
     if (pendingHomesteadLogoFile) {
-      next.homesteadLogo = await window.RegulaRusticaDocuments.saveHomesteadLogo(pendingHomesteadLogoFile);
-    }
-    data.settings = next;
-    await saveData(data, 'homestead-identity');
-    savedLocally = true;
-    if (cloudIdentityEnabled) {
-      if (pendingHomesteadLogoFile) {
-        next.homesteadLogo = await window.RegulaRusticaDocuments.uploadHomesteadLogo(next.homesteadLogo);
-        await saveData(data, 'homestead-identity-logo-upload');
+      if (preparedHomesteadLogo?.file !== pendingHomesteadLogoFile) {
+        preparedHomesteadLogo = { file: pendingHomesteadLogoFile,
+          logo: await window.RegulaRusticaDocuments.saveHomesteadLogo(pendingHomesteadLogoFile) };
       }
+      next.homesteadLogo = preparedHomesteadLogo.logo;
+    }
+    await persistIdentitySettings(withPending(next), 'homestead-identity');
+    savedLocally = true;
+    resetIdentityLogoDraft();
+    renderHomesteadIdentity();
+    renderIdentityPending(context);
+    if (context?.homesteadId && identityPremium(context) && navigator.onLine) {
+      if (!identityAccessStillMatches(context)) throw new Error('Account, role, or Homestead changed. Retry after reviewing the current account.');
+      if (next.homesteadLogo && !next.homesteadLogo.storagePath) {
+        next.homesteadLogo = await window.RegulaRusticaDocuments.uploadHomesteadLogo(next.homesteadLogo, { beforeUpload: actual => {
+          if (!identityAccessStillMatches(context) || actual.homesteadId !== context.homesteadId
+            || actual.session?.user?.id !== context.session?.user?.id) throw new Error('Account, role, or Homestead changed. Logo upload was stopped.');
+        } });
+        await persistIdentitySettings(withPending(next), 'homestead-identity-logo-upload');
+      }
+      if (!identityAccessStillMatches(context)) throw new Error('Account, role, or Homestead changed. The shared update was stopped.');
       const result = await context.client.from('homesteads').update({
-        name: next.homesteadName,
-        motto: next.homesteadMotto || null,
-        location: next.homesteadLocation || null,
-        logo_storage_path: next.homesteadLogo?.storagePath || null,
+        name: next.homesteadName, motto: next.homesteadMotto || null,
+        location: next.homesteadLocation || null, logo_storage_path: next.homesteadLogo?.storagePath || null,
         logo_crop: next.homesteadLogoCrop
       }).eq('id', context.homesteadId).select('name,motto,location,logo_storage_path,logo_crop').single();
       if (result.error) throw result.error;
-      context.homesteadIdentity = result.data;
+      const state = normalizeIdentityPending(data.settings.identityPending);
+      delete state.homesteads[targetId];
+      await persistIdentitySettings({ ...data.settings, ...next, identityPending: state }, 'homestead-identity-shared');
+      sharedSaved = true;
+      const current = window.REGULA_RUSTICA_CLOUD_CONTEXT;
+      if (current?.homesteadId === context.homesteadId && current?.session?.user?.id === context.session?.user?.id) current.homesteadIdentity = result.data;
+      renderIdentityPending(current);
     }
-    if (oldLogo && oldLogo.id !== next.homesteadLogo?.id) {
-      try {
-        await window.RegulaRusticaDocuments.removeLocal([oldLogo.id]);
-        if (oldLogo.storagePath && cloudIdentityEnabled) await window.RegulaRusticaDocuments.removeRemote([oldLogo.storagePath]);
-      } catch (error) {
-        console.warn('Previous Homestead logo cleanup will be retried later.', error);
+    // Do not remove a previous logo while a local pending edit may still need it.
+    if (sharedSaved && oldLogo && oldLogo.id !== next.homesteadLogo?.id && identityAccessStillMatches(context)) {
+      const retained = Object.values(normalizeIdentityPending(data.settings.identityPending).homesteads).some(entry => entry.identity.homesteadLogo?.id === oldLogo.id);
+      if (!retained) {
+        try { await window.RegulaRusticaDocuments.removeLocal([oldLogo.id]); }
+        catch (error) { console.warn('Previous Homestead logo cleanup failed.', error); }
       }
     }
-    pendingHomesteadLogoFile = null;
-    removeHomesteadLogoRequested = false;
-    $('#homesteadLogoInput').value = '';
-    if (homesteadLogoPreviewUrl) URL.revokeObjectURL(homesteadLogoPreviewUrl);
-    homesteadLogoPreviewUrl = '';
-    status.textContent = cloudIdentityEnabled ? 'Shared Homestead identity saved.' : 'Homestead identity saved on this device.';
+    if (sharedSaved) status.textContent = 'Shared Homestead identity saved.';
+    else if (!targetId) status.textContent = 'Homestead identity saved on this device.';
   } catch (error) {
     console.warn('Homestead identity could not be fully saved.', error);
-    status.textContent = savedLocally && context?.homesteadId
-      ? `Saved on this device; shared update failed. ${error.message || ''}`.trim()
-      : error.message || 'Homestead identity could not be saved.';
+    status.textContent = savedLocally
+      ? `Identity saved on this device; shared update is not confirmed. ${error.message || ''}`.trim()
+      : `Identity could not be saved on this device. Keep your entered values and try again. ${error.message || ''}`.trim();
     status.classList.add('error');
   } finally {
-    $('#saveHomesteadIdentity').disabled = Boolean(context?.homesteadId && !context.canManageHomestead);
+    identitySaveInProgress = false;
+    const current = window.REGULA_RUSTICA_CLOUD_CONTEXT;
+    setIdentityControlAccess(current);
+    if (identityContextDeferred) { identityContextDeferred = false; applyCloudHomesteadContext(current); }
+  }
+});
+$('#discardPendingHomesteadIdentity').addEventListener('click', async () => {
+  if (identitySaveInProgress) return;
+  const context = window.REGULA_RUSTICA_CLOUD_CONTEXT;
+  const state = normalizeIdentityPending(data.settings.identityPending);
+  if (!context?.homesteadIdentity || !Object.hasOwn(state.homesteads, context.homesteadId)) return;
+  if (!confirm('Discard the saved local identity edits for this Homestead and use its current shared identity? Shared data will not change.')) return;
+  identitySaveInProgress = true;
+  setIdentityControlAccess(context);
+  try {
+    delete state.homesteads[context.homesteadId];
+    await persistIdentitySettings({ ...data.settings, ...cloudHomesteadIdentity(context.homesteadIdentity), identityPending: state }, 'homestead-identity-discard');
+    resetIdentityLogoDraft();
+    homesteadLogoCropDraft = normalizeProfileCrop(data.settings.homesteadLogoCrop);
+    renderHomesteadIdentity();
+    renderIdentityPending(context);
+    $('#homesteadIdentityStatus').textContent = 'Saved local identity edits discarded. This device now uses the shared identity.';
+  } catch (error) {
+    $('#homesteadIdentityStatus').textContent = 'Local edits could not be discarded. They are still retained on this device.';
+    $('#homesteadIdentityStatus').classList.add('error');
+  } finally {
+    identitySaveInProgress = false;
+    setIdentityControlAccess(window.REGULA_RUSTICA_CLOUD_CONTEXT);
+    if (identityContextDeferred) { identityContextDeferred = false; applyCloudHomesteadContext(window.REGULA_RUSTICA_CLOUD_CONTEXT); }
   }
 });
 $('#childForm').addEventListener('submit', event => {
@@ -3609,6 +3751,9 @@ window.addEventListener('regula-rustica:cloud-context', () => {
 });
 window.addEventListener('regula-rustica:sync-status', renderSettingsSummary);
 window.addEventListener('regula-rustica:cloud-status', renderSettingsSummary);
+for (const event of ['online', 'offline']) window.addEventListener(event, () => {
+  if (!identitySaveInProgress) renderIdentityPending();
+});
 
 window.RegulaRustica = { normalizeData, migrateData, prepareImportedData, syncLocalAttachments, materializeRecurringTasks, openRecordEditor: type => openModal('record', null, null, type), cellarerContext, cellarerConsultContext, openCellarerDraft };
 renderAll();

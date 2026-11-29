@@ -158,4 +158,6 @@ test('Homestead logos reuse local image storage and the tenant-scoped private bu
   assert.equal(uploads[0].bucket, documents.BUCKET);
   assert.match(synced.storagePath, /^homesteads\/home-1\/identity\/homestead-mark\//);
   assert.equal(uploads[0].options.upsert, false);
+  await assert.rejects(documents.uploadHomesteadLogo(local, { beforeUpload() { throw new Error('Identity permission changed'); } }), /Identity permission changed/);
+  assert.equal(uploads.length, 1, 'access is rechecked after reading bytes and before the upload');
 });
