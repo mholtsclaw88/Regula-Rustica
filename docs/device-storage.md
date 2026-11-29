@@ -98,3 +98,5 @@ Homestead's saved local edits. A pending entry clears after shared success and
 durable local reconciliation. Local-only work needs no account. Every remote
 write rechecks current Homestead/session/Steward capability; logo upload rechecks
 after reading its local bytes. Existing backend authorization remains authoritative.
+
+Sync support details in the device dialog are generated only from an explicit metadata allowlist: loaded runtime build, current connection/setup/activity flags, manual-attempt outcome, waiting counts, fixed error codes/dates and read-only Task-link checks. Copy is deliberate; clipboard denial exposes a selectable local text box. No report is sent automatically. It excludes IDs, credentials and Farm Book content. The visible recent-attempt alert distinguishes a newer overall failure from an older rejected item; a completed check with waiting work is never described as fully synced. These diagnostics do not change queued work or broaden Task-link repair. A failed attempt and its busy engine flag can persist until reopening when a pre-existing synchronous-start running-promise latch is encountered; recovery behavior is separate work.
