@@ -1,5 +1,5 @@
 // Deliberately allowlisted support metadata. Never spread application objects.
-export const SYNC_SUPPORT_BUILD = 'sync-diagnostics-v1';
+export const SYNC_SUPPORT_BUILD = 'sync-context-guard-v1';
 const ERROR_CODES = new Set(['23503', '23505', '23514', 'P0002', 'FETCH', 'NETWORK_ERROR', 'DEVICE_STORAGE_READ', 'DEVICE_STORAGE_WRITE', 'DEVICE_STORAGE_UNAVAILABLE', 'SYNC_DEPENDENCY', 'LEGACY_TARGET_MISSING', 'SYNC_BLOCKED', 'SYNC_RETRYABLE', '408', '425', '429', '500', '502', '503', '504']);
 export function supportErrorCode(error) {
   const value = String(error?.code || error?.status || error?.statusCode || '').toUpperCase();
@@ -53,8 +53,8 @@ export function syncSupportReport({ state = {}, local, context, online, manual, 
     syncNow: {
       visible: button.visible === true, disabled: button.disabled === true,
       prerequisite: !context?.session ? 'SIGN_IN_NEEDED' : !context?.homesteadId ? 'HOMESTEAD_NEEDED' : context?.premiumAvailable !== true ? 'PREMIUM_NEEDED'
-        : state.homesteadId !== context.homesteadId ? 'CONTEXT_MISMATCH' : recoveryPending ? 'RECOVERY_PENDING' : !state.initialSyncCompleted ? 'SETUP_NEEDED'
-          : online !== true ? 'OFFLINE' : activity.actionInProgress || activity.engineRunning ? 'BUSY' : 'READY'
+        : state.homesteadId && state.homesteadId !== context.homesteadId ? 'CONTEXT_MISMATCH' : recoveryPending ? 'RECOVERY_PENDING' : !state.initialSyncCompleted ? 'SETUP_NEEDED'
+          : context?.engineConnected !== true ? 'DISCONNECTED' : online !== true ? 'OFFLINE' : activity.actionInProgress || activity.engineRunning ? 'BUSY' : 'READY'
     },
     lastManualAttempt: manual && outcomes.includes(manual.outcome) ? {
       startedAt: date(manual.startedAt), finishedAt: date(manual.finishedAt),

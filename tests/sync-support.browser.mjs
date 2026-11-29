@@ -79,7 +79,7 @@ try {
   await page.locator('#syncNow').waitFor({ state: 'visible' }); await page.waitForFunction(() => !document.querySelector('#syncNow').disabled && document.querySelector('#syncConflicts').textContent.includes('23503'));
   const summary=page.locator('#syncSupportDetails > summary');
   await summary.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('#syncSupportDetails').open);
-  assert.match(await page.locator('#syncSupportSummary').textContent(),/sync-diagnostics-v1.*Not attempted/);
+  assert.match(await page.locator('#syncSupportSummary').textContent(),/sync-context-guard-v1.*Not attempted/);
   await capture(page,'retained-rejection');
   const copy=async()=>{await page.locator('#syncCopySupport').click();return JSON.parse(await page.evaluate(()=>window.supportFixture.copied));};
   const first=await copy();assert.equal(first.yieldChanges[0].taskLinkCheck,'PROVEN_CANONICAL_TASK_CHANGE');
@@ -121,7 +121,11 @@ try {
   await page.waitForFunction(previous=>(window.supportFixture.reads||0)>previous,beforeReconnectReads);await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled);await page.evaluate(()=>{window.supportFixture.holdPull=true;window.RegulaRustica={...window.RegulaRustica,syncLocalAttachments:()=>new Promise(()=>{})};});await page.locator('#syncNow').click();await page.waitForFunction(()=>typeof window.releaseSupportPull==='function');
   await page.locator('#syncCopySupport').click();const busy=JSON.parse(await page.locator('#syncSupportCopyText').inputValue());assert.equal(busy.activity.actionInProgress,true);assert.equal(busy.activity.engineRunning,true);assert.equal(busy.syncNow.prerequisite,'BUSY');assert.equal(busy.lastManualAttempt.outcome,'running');
   await page.evaluate(()=>{const next={...window.REGULA_RUSTICA_CLOUD_CONTEXT,homesteadId:crypto.randomUUID(),session:{access_token:'PRIVATE changed token',user:{id:'PRIVATE changed account'}}};window.REGULA_RUSTICA_CLOUD_CONTEXT=next;window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context',{detail:next}));window.releaseSupportPull();});
-  await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled);await page.locator('#syncCopySupport').click();const afterLate=JSON.parse(await page.locator('#syncSupportCopyText').inputValue());assert.equal(afterLate.lastManualAttempt,null);assert.equal(afterLate.connection.contextMatches,false);assert.equal(afterLate.connection.engineConnected,false);assert.equal(await page.locator('#syncLatestAttempt').isVisible(),false);assert.match(await page.locator('#syncSupportSummary').textContent(),/for this connection: Not attempted/);assert.doesNotMatch(JSON.stringify(afterLate),/PRIVATE/);
+  await page.waitForFunction(()=>{
+    document.querySelector('#syncCopySupport').click();
+    try { return JSON.parse(document.querySelector('#syncSupportCopyText').value).activity.actionInProgress === false; } catch { return false; }
+  });
+  assert.equal(await page.locator('#syncNow').isDisabled(),true);await page.locator('#syncCopySupport').click();const afterLate=JSON.parse(await page.locator('#syncSupportCopyText').inputValue());assert.equal(afterLate.activity.actionInProgress,false);assert.equal(afterLate.lastManualAttempt,null);assert.equal(afterLate.syncNow.disabled,true);assert.equal(afterLate.syncNow.prerequisite,'CONTEXT_MISMATCH');assert.equal(afterLate.connection.contextMatches,false);assert.equal(afterLate.connection.engineConnected,false);assert.equal(await page.locator('#syncLatestAttempt').isVisible(),false);assert.match(await page.locator('#syncSupportSummary').textContent(),/for this connection: Not attempted/);assert.doesNotMatch(JSON.stringify(afterLate),/PRIVATE/);
   assert.deepEqual(errors, []);
   if(directory)await writeFile(directory+'/'+engine+'-manifest.json',JSON.stringify(screenshots,null,2));
   console.log('PASS '+engine+': retained23503 + new pre-upload failure, failed/completed-waiting manual results, privacy, current context, offline, keyboard copy and denied clipboard selection fallback; '+screenshots.length+' viewport captures');

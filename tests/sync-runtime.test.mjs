@@ -38,11 +38,11 @@ class Element extends EventTarget {
   replaceChildren(...items) { this.children = items; }
 }
 
-async function runtime({ edits = false, online = true, premium = true, failDownload = false } = {}) {
+async function runtime({ edits = false, online = true, premium = true, failDownload = false, normal = false, unbound = false } = {}) {
   const storage = { values: new Map(), getItem(key) { return this.values.get(key) ?? null; }, setItem(key, value) { this.values.set(key, value); } };
   const state = new LocalSyncState(storage);
   const homestead = crypto.randomUUID();
-  state.bind(homestead);
+  if (!unbound) state.bind(homestead);
   const original = { records: [{ id: crypto.randomUUID(), name: 'Original local work' }] };
   const backup = await state.createVerifiedBackup(original, 'before-device-cloud-recovery');
   state.state.initialSyncState = { case: 'device-cloud-recovery', status: 'failed', backupId: backup.id, error: 'Storage quota exceeded' };
@@ -51,15 +51,24 @@ async function runtime({ edits = false, online = true, premium = true, failDownl
     local.records.push({ id: crypto.randomUUID(), name: 'Newer local work', type: 'Animal', status: 'Active', identity: {}, stewardship: {} });
     state.enqueue({ table: 'records', type: 'create', localId: local.records[0].id, payload: { name: 'Newer local work' } });
   }
+  if (normal) {
+    state.state.initialSyncState = null;
+    state.state.initialSyncCompleted = !unbound;
+    if (!unbound) {
+      const op=state.enqueue({table:'records',type:'create',localId:crypto.randomUUID(),payload:{name:'Synthetic protected work'}});
+      state.fail(op,Object.assign(new Error('Synthetic rejection'),{code:'23503'}));
+    }
+  }
   state.save();
   const cloudRow = { id: crypto.randomUUID(), version: 2, type: 'animal', name: 'Cloud Daisy', status: 'Active', identity: {}, stewardship: {}, created_at: '2026-10-14T12:00:00.000Z', updated_at: '2026-10-14T12:00:00.000Z', deleted_at: null };
   const cloud = {
     writes: [], fail: failDownload,
     async counts() { return Object.fromEntries(DOMAIN_ORDER.map(table => [table, table === 'records' ? 1 : 0])); },
-    async memberDirectory() { return []; },
+    reads: 0,
+    async memberDirectory() { this.reads++; return []; },
     async *changes(table) {
       if (this.fail) throw new Error('Download connection failed');
-      if (table === 'records') yield { rows: [cloudRow], cursor: { updatedAt: cloudRow.updated_at, id: cloudRow.id } };
+      if (!normal && table === 'records') yield { rows: [cloudRow], cursor: { updatedAt: cloudRow.updated_at, id: cloudRow.id } };
     },
     async apply(operation) { this.writes.push(operation); throw new Error('Unexpected cloud write'); }
   };
@@ -95,7 +104,7 @@ async function runtime({ edits = false, online = true, premium = true, failDownl
   window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context', { detail: context }));
   await vm.runInContext('connectPromise', sandbox);
   return {
-    window, navigator, cloud, elements, local: () => local, storage, backup, homestead,
+    window, navigator, cloud, elements, sandbox, context, timers, local: () => local, storage, backup, homestead,
     state: () => JSON.parse(storage.getItem(SYNC_STORAGE_KEYS.state)),
     exports: () => exports, confirm: value => { confirmed = value; },
     async idle() { for (let i = 0; i < 100 && vm.runInContext('actionInProgress', sandbox); i++) await new Promise(resolve => setImmediate(resolve)); },
@@ -165,4 +174,55 @@ test('recovery remains offline until connected and never bypasses the Premium ga
   assert.equal(paused.window.RegulaRusticaSync.isInitialized(), false);
   assert.ok(paused.elements.get('#syncRecoveryActions').classList.contains('hidden'));
   assert.equal(paused.cloud.writes.length, 0);
+});
+
+// Use the real engine and durable state; only the cloud and DOM are synthetic.
+for (const transition of ['mismatch','signout','account','session','valid-reconnect']) test('late attachment completion is inert after '+transition, async () => {
+  const h=await runtime({normal:true});await h.reconnect();
+  let finish;let attachmentCalls=0;
+  h.window.RegulaRustica={syncLocalAttachments(){attachmentCalls++;return new Promise(resolve=>{finish=resolve;});}};
+  vm.runInContext('startAttachmentSync()',h.sandbox);
+  assert.equal(attachmentCalls,1);
+  const next=transition==='signout'?null:{...h.context,session:{access_token:'synthetic-new-session',user:{id:transition==='account'?'another-user':'same-user'}},homesteadId:transition==='mismatch'?'different-home':h.homestead};
+  h.window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context',{detail:next}));
+  await vm.runInContext('connectPromise',h.sandbox);
+  const before=JSON.stringify(h.state()),reads=h.cloud.reads;
+  finish();await new Promise(resolve=>setImmediate(resolve));await h.idle();
+  assert.equal(vm.runInContext('attachmentRun',h.sandbox),null,'attachment latch is released');
+  assert.equal(h.cloud.reads,reads,'old completion must not invoke any current engine');
+  assert.equal(h.cloud.writes.length,0);assert.equal(JSON.stringify(h.state()),before);
+  assert.equal(vm.runInContext('lastManualAttempt',h.sandbox),null);
+  if(transition==='mismatch'||transition==='signout'){
+    assert.equal(h.elements.get('#syncNow').disabled,true);
+    for(const id of ['#syncNow','#syncResetFromCloud','#syncRetryCloudRecovery','#syncUpload','#syncDownload','#syncUseCloud','#syncInitializeEmpty'])h.elements.get(id).dispatchEvent(new Event('click'));
+    await h.idle();assert.equal(JSON.stringify(h.state()),before);assert.equal(h.cloud.writes.length,0);assert.equal(h.cloud.reads,reads);assert.equal(h.exports(),0);
+    assert.equal(vm.runInContext('lastManualAttempt',h.sandbox),null);
+    assert.notEqual(h.window.RegulaRusticaSync.getStatus().label,'Synced');
+    if(transition==='mismatch')assert.match(h.elements.get('#syncStatus').textContent,/different Homestead/);
+  }
+  if(next&&transition!=='mismatch'){
+    // A deliberate current-context manual check works after the old completion.
+    h.elements.get('#syncNow').dispatchEvent(new Event('click'));await h.idle();
+    assert.ok(h.cloud.reads>reads);assert.equal(vm.runInContext('lastManualAttempt.outcome',h.sandbox),'completed_waiting');
+    assert.equal(h.cloud.writes.length,1,'a deliberate retry reaches the valid current cloud adapter');
+  }
+});
+test('same-context attachment follow-up still syncs and releases the attachment latch',async()=>{
+  const h=await runtime({normal:true});await h.reconnect();let finish;
+  h.window.RegulaRustica={syncLocalAttachments:()=>new Promise(resolve=>{finish=resolve;})};
+  const before=JSON.stringify(h.state()),reads=h.cloud.reads;
+  vm.runInContext('startAttachmentSync()',h.sandbox);finish();await new Promise(resolve=>setImmediate(resolve));await h.idle();
+  assert.ok(h.cloud.reads>reads);assert.equal(h.cloud.writes.length,0);assert.equal(JSON.stringify(h.state()),before);assert.equal(vm.runInContext('attachmentRun',h.sandbox),null);
+});
+test('an absent device binding preserves the first-setup cloud inspection',async()=>{
+  const h=await runtime({normal:true,unbound:true});
+  assert.equal(vm.runInContext('cloudConnected()',h.sandbox),true);assert.equal(vm.runInContext('firstCase',h.sandbox),'B');
+  assert.equal(h.state().homesteadId,null);assert.equal(h.cloud.writes.length,0);
+});
+test('offline and Premium-paused manual controls never record a false attempt',async()=>{
+  for(const options of [{online:false},{premium:false}]){
+    const h=await runtime({normal:true,...options}),before=JSON.stringify(h.state());
+    h.elements.get('#syncNow').dispatchEvent(new Event('click'));await h.idle();
+    assert.equal(vm.runInContext('lastManualAttempt',h.sandbox),null);assert.equal(h.cloud.reads,0);assert.equal(h.cloud.writes.length,0);assert.equal(JSON.stringify(h.state()),before);
+  }
 });

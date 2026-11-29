@@ -51,11 +51,18 @@ test('support outcomes and dates are constrained and never serialize an arbitrar
   assert.equal(syncSupportReport({ manual: { outcome: 'completed_waiting', errorCode: 'private' } }).lastManualAttempt.errorCode, null);
 });
 test('current action availability distinguishes setup, offline, busy and context mismatch', () => {
-  const {state,local}=fixture(); const input={state,local,online:true,context:{session:{},homesteadId:state.homesteadId,premiumAvailable:true},activity:{actionInProgress:true,engineRunning:true},button:{visible:true,disabled:true}};
+  const {state,local}=fixture(); const input={state,local,online:true,context:{session:{},homesteadId:state.homesteadId,premiumAvailable:true,engineConnected:true},activity:{actionInProgress:true,engineRunning:true},button:{visible:true,disabled:true}};
   assert.equal(syncSupportReport(input).syncNow.prerequisite,'BUSY');
   assert.deepEqual(syncSupportReport(input).activity,{actionInProgress:true,engineRunning:true});
   input.online=false;assert.equal(syncSupportReport(input).syncNow.prerequisite,'OFFLINE');
   input.context.homesteadId='other';assert.equal(syncSupportReport(input).syncNow.prerequisite,'CONTEXT_MISMATCH');
   input.context.premiumAvailable=false;assert.equal(syncSupportReport(input).syncNow.prerequisite,'PREMIUM_NEEDED');
   input.context.session=null;assert.equal(syncSupportReport(input).syncNow.prerequisite,'SIGN_IN_NEEDED');
+});
+
+test('unbound setup is compatible while a disconnected engine is never ready', () => {
+  const input={state:{initialSyncCompleted:false,outbox:[]},context:{session:{},homesteadId:'synthetic',premiumAvailable:true,engineConnected:true},online:true};
+  assert.equal(syncSupportReport(input).syncNow.prerequisite,'SETUP_NEEDED');
+  input.state.initialSyncCompleted=true;input.state.homesteadId='synthetic';input.context.engineConnected=false;
+  assert.equal(syncSupportReport(input).syncNow.prerequisite,'DISCONNECTED');
 });
