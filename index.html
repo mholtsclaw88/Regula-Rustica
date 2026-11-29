@@ -15,13 +15,13 @@
   <title>Regula Rustica</title>
   <script src="housekeeping-data.js?v=today-focus-v1" defer></script>
   <script src="task-foundation.js?v=today-focus-v1" defer></script>
-  <script src="record-documents.js?v=attachment-bytes-v1" defer></script>
+  <script src="record-documents.js?v=identity-logo-access-v1" defer></script>
   <script src="journal-foundation.js?v=journal-consolidation-v3" defer></script>
   <script src="form-selector.js?v=responsible-party-selectors-v2" defer></script>
   <script src="records-relationships.js?v=data-entry-forms-v2" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=yield-task-link-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=identity-release-v1" type="module"></script>
 </head>
 <body>
   <section class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -528,7 +528,9 @@
             <label>Short location <span class="optional">Optional</span><input id="homesteadLocation" maxlength="120" placeholder="Northeast Ohio"></label>
             <p class="muted hidden" id="homesteadIdentityPermission">Only a Steward can change shared Homestead identity.</p>
             <p class="form-status" id="homesteadIdentityStatus" role="status"></p>
-            <button class="btn primary" id="saveHomesteadIdentity" type="submit">Save identity</button>
+            <p class="muted hidden" id="homesteadIdentityPendingDetail" style="overflow-wrap:anywhere"></p>
+            <button class="btn secondary hidden" id="discardPendingHomesteadIdentity" type="button" style="min-height:44px">Use shared identity</button>
+            <button class="btn primary" id="saveHomesteadIdentity" type="submit" style="min-height:44px">Save identity</button>
           </form>
         </article>
         <article class="card settings-section hidden" id="settingPeople" data-settings-panel="people">

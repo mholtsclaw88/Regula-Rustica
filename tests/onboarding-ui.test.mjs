@@ -42,7 +42,10 @@ test('onboarding writes to real Homestead, people, Record, task, and Chore Windo
   assert.match(onboarding, /uploadHomesteadLogo/);
   assert.match(onboarding, /logo_storage_path/);
   assert.match(app, /onboardingCloudSetup/);
-  assert.match(app, /onboarding: data\.settings\.onboarding/);
+  const cloudIdentity = app.slice(app.indexOf('function applyCloudHomesteadContext('), app.indexOf('function field('));
+  const identitySubmit = app.slice(app.indexOf("$('#homesteadForm').addEventListener"), app.indexOf("$('#childForm').addEventListener"));
+  assert.match(cloudIdentity, /\.\.\.data\.settings/);
+  assert.match(identitySubmit, /\.\.\.data\.settings/);
   assert.doesNotMatch(onboarding, /Maple|Wood Thief/);
 });
 

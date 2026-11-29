@@ -222,6 +222,23 @@ test('current-schema explicit empty Chore Windows survive ordinary normalization
   assert.equal(api.normalizeData(missing).choreWindows[0].id, 'local-default');
 });
 
+test('saved identity pending metadata survives normalization without resetting onboarding or schema', async () => {
+  const api = await dataApi();
+  const source = { ...currentData([]), schemaVersion: 14, settings: {
+    homesteadName: 'Saved local name', onboarding: { version: 1, step: 8, completed: true },
+    identityPending: { version: 1, activeHomesteadId: 'homestead-a', homesteads: {
+      'homestead-a': { identity: { homesteadName: 'Saved local name', homesteadMotto: 'Saved motto', homesteadLocation: 'Saved location' }, savedAt: '2026-11-17T00:00:00Z' }
+    } }
+  } };
+  api.localStorage.setItem(api.storageKey, JSON.stringify(api.normalizeData(source)));
+  const reloaded = api.loadData();
+  assert.equal(reloaded.schemaVersion, 14);
+  assert.equal(reloaded.settings.onboarding.step, 8);
+  assert.equal(reloaded.settings.identityPending.version, 1);
+  assert.equal(reloaded.settings.identityPending.activeHomesteadId, 'homestead-a');
+  assert.equal(reloaded.settings.identityPending.homesteads['homestead-a'].identity.homesteadMotto, 'Saved motto');
+});
+
 test('v5 through v13 backups remain supported and legacy data still migrates', async () => {
   const api = await dataApi();
   for (const schemaVersion of [5, 6, 7, 8, 9, 10, 11, 12, 13]) {

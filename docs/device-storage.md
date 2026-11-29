@@ -88,3 +88,13 @@ Attachment rows now store exact ArrayBuffer bytes to avoid native WebKit Blob/Fi
 IndexedDB preparation failures. readLocal reconstructs the existing Blob API;
 legacy Blob rows remain readable without destructive migration. Filename, MIME
 type, size, IDs, private upload paths, and attachment metadata are unchanged.
+
+Explicitly saved shared-Homestead identity edits use optional version1
+settings.identityPending metadata, keyed by Homestead. Standard local saves and
+failed Premium saves retain name, motto, location, local logo bytes and crop.
+Account refresh/activation do not upload or discard pending work. Retry shared
+update is deliberate; Use shared identity confirms discarding only this
+Homestead's saved local edits. A pending entry clears after shared success and
+durable local reconciliation. Local-only work needs no account. Every remote
+write rechecks current Homestead/session/Steward capability; logo upload rechecks
+after reading its local bytes. Existing backend authorization remains authoritative.

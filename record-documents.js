@@ -197,10 +197,11 @@
     return logo;
   }
 
-  async function uploadHomesteadLogo(logo) {
+  async function uploadHomesteadLogo(logo, { beforeUpload } = {}) {
     const context = requireCloud();
     const stored = await readLocal(logo.id);
     if (!stored?.blob) throw new Error('The local Homestead logo is unavailable.');
+    beforeUpload?.(context);
     const path = logo.storagePath || `homesteads/${context.homesteadId}/identity/${logo.id}/${safeFilename(stored.filename)}`;
     const { error } = await context.client.storage.from(BUCKET).upload(path, stored.blob, {
       cacheControl: '3600', contentType: stored.mimeType, upsert: false
