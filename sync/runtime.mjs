@@ -1,8 +1,9 @@
 import { SupabaseSyncAdapter } from './cloud-adapter.mjs';
-import { SyncEngine } from './engine.mjs?v=identity-release-v1';
+import { SyncEngine } from './engine.mjs?v=sync-diagnostics-v1';
 import { conflictPresentation } from './entities.mjs';
-import { LocalSyncState, syncDiagnosticSummary } from './local-state.mjs?v=identity-release-v1';
+import { LocalSyncState, syncDiagnosticSummary } from './local-state.mjs?v=sync-diagnostics-v1';
 import { premiumSyncAvailable } from './premium-access.mjs';
+import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from './support-diagnostics.mjs?v=sync-diagnostics-v1';
 
 const state = new LocalSyncState();
 const status = document.querySelector('#syncStatus');
@@ -36,6 +37,41 @@ let syncTimer = null;
 let connectPromise = Promise.resolve();
 let lastStatusKind = 'ready';
 let actionInProgress = false;
+let lastManualAttempt = null;
+let contextGeneration = 0;
+let lastSyncFailure = null;
+const latestAttempt = document.querySelector('#syncLatestAttempt');
+const supportDetails = document.querySelector('#syncSupportDetails');
+const supportSummary = document.querySelector('#syncSupportSummary');
+const supportCopyStatus = document.querySelector('#syncSupportCopyStatus');
+const supportCopyText = document.querySelector('#syncSupportCopyText');
+
+function currentSupportReport() {
+  let local;
+  try { local = window.RegulaRusticaLocal.read(); } catch { /* A readable report must not depend on the failed local read. */ }
+  return syncSupportReport({ state: state.state, local, context: { session: context?.session, homesteadId: context?.homesteadId, premiumAvailable: premiumSyncAvailable(context), engineConnected: engine !== offlineEngine }, online: navigator.onLine, manual: lastManualAttempt, recoveryPending: recoveryPending(), activity: { actionInProgress, engineRunning: Boolean(engine.running) }, button: { visible: !syncNow.classList.contains('hidden'), disabled: syncNow.disabled } });
+}
+function renderSupportDetails() {
+  const report = currentSupportReport();
+  const result = report.lastManualAttempt;
+  const labels = { running: 'In progress', completed: 'Finished; no changes waiting', completed_waiting: 'Finished checking; changes still need attention', failed: 'Stopped before finishing' };
+  supportSummary.textContent = `Loaded app: ${SYNC_SUPPORT_BUILD}. Latest Sync now for this connection: ${result ? labels[result.outcome] : 'Not attempted'}. ${report.connection.online ? 'Online' : 'Offline'} · ${report.waitingCount + report.unresolvedConflicts} needing attention.`;
+}
+supportDetails.addEventListener('toggle', () => { if (supportDetails.open) renderSupportDetails(); });
+document.querySelector('#syncCopySupport').addEventListener('click', async () => {
+  renderSupportDetails();
+  const text = JSON.stringify(currentSupportReport(), null, 2);
+  supportCopyStatus.textContent = ''; supportCopyText.hidden = true;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+    await navigator.clipboard.writeText(text);
+    supportCopyStatus.textContent = 'Support details copied. Share them only with someone helping you.';
+  } catch {
+    supportCopyText.value = text; supportCopyText.hidden = false;
+    supportCopyStatus.textContent = 'Copy is unavailable. Select and copy the details below.';
+    supportCopyText.focus(); supportCopyText.select();
+  }
+});
 
 function recoveryPending() {
   return engine.hasPendingCloudRecovery(context?.homesteadId);
@@ -130,6 +166,14 @@ function renderHeaderStatus(kind) {
 function render(kind = 'ready', error = null) {
   lastStatusKind = kind;
   status.textContent = message(kind, error);
+  if (kind === 'problem' && error) {
+    const code = supportErrorCode(error);
+    lastSyncFailure = code.startsWith('DEVICE_STORAGE_') ? 'This device could not open or save its working copy.' : ['FETCH', 'NETWORK_ERROR', '408', '429', '500', '502', '503', '504'].includes(code) ? 'The connection could not complete the sync.' : 'The app could not finish the sync.';
+  }
+  if (!state.state.outbox.length && !state.state.conflicts.some(item => item.status === 'unresolved') && ['ready', 'synced'].includes(kind)) lastSyncFailure = null;
+  latestAttempt.hidden = !lastSyncFailure;
+  latestAttempt.textContent = latestAttempt.hidden ? '' : `A recent sync attempt stopped: ${lastSyncFailure} Your queued changes remain on this device. Any older item error is listed below.`;
+  renderSupportDetails();
   renderHeaderStatus(kind);
   const recoveryInProgress = recoveryPending();
   status.classList.toggle('error', kind === 'problem' || kind === 'attention' || (recoveryInProgress && kind !== 'syncing') || state.state.outbox.some(item => item.status === 'blocked'));
@@ -220,15 +264,21 @@ function render(kind = 'ready', error = null) {
   });
 }
 
-async function run(action) {
+async function run(action, { manual = false } = {}) {
   if (actionInProgress || !premiumSyncAvailable(context)) return;
+  const generation = contextGeneration;
   actionInProgress = true;
+  if (manual) { lastSyncFailure = null; lastManualAttempt = { startedAt: new Date().toISOString(), finishedAt: null, outcome: 'running' }; }
   render('syncing');
   let kind = 'ready';
   let failure = null;
   try { await action(); }
   catch (error) { kind = navigator.onLine ? 'problem' : 'offline'; failure = error; }
-  finally { actionInProgress = false; render(kind, failure); }
+  finally {
+    if (manual && generation === contextGeneration) lastManualAttempt = { ...lastManualAttempt, finishedAt: new Date().toISOString(), outcome: failure ? 'failed' : (state.state.outbox.length || state.state.conflicts.some(item => item.status === 'unresolved') ? 'completed_waiting' : 'completed'), errorCode: failure ? supportErrorCode(failure) : null };
+    actionInProgress = false;
+    render(generation === contextGeneration ? kind : 'ready', generation === contextGeneration ? failure : null);
+  }
 }
 
 function canSync() {
@@ -263,9 +313,14 @@ function scheduleSync({ retryBlocked = false } = {}) {
 
 async function connect(nextContext) {
   clearTimeout(syncTimer);
+  const generation = ++contextGeneration;
+  lastManualAttempt = null; lastSyncFailure = null; supportCopyText.hidden = true; supportCopyText.value = ''; supportCopyStatus.textContent = '';
   context = nextContext;
   engine = offlineEngine;
   firstCase = null;
+  // Reset visible connection-scoped diagnostics before any early return.
+  latestAttempt.hidden = true; latestAttempt.textContent = '';
+  renderSupportDetails();
   if (!context?.session || !context.homesteadId) {
     render('ready');
     return;
@@ -284,7 +339,7 @@ async function connect(nextContext) {
     cloud: new SupabaseSyncAdapter(context.client),
     readLocal: () => window.RegulaRusticaLocal.read(),
     writeLocal: (data, source) => window.RegulaRusticaLocal.write(data, source),
-    onStatus: render
+    onStatus: (kind, error) => { if (generation === contextGeneration) render(kind, error); }
   });
   if (recoveryPending()) {
     if (navigator.onLine && engine.canResumeCloudRecovery(context.homesteadId)) {
@@ -329,7 +384,7 @@ setInterval(() => {
 
 syncNow.addEventListener('click', () => {
   if (!context?.homesteadId) return;
-  run(() => engine.sync({ retryBlocked: true }));
+  run(() => engine.sync({ retryBlocked: true }), { manual: true });
   startAttachmentSync();
 });
 function confirmCloudReplacement() {

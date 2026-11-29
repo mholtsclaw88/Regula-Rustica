@@ -68,3 +68,11 @@
 @media(max-width:520px) {
   .invitation-item { align-items: flex-start; flex-direction: column; }
 }
+
+.sync-support-details { padding-block: 12px; }
+#syncSupportCopyText { box-sizing: border-box; width: 100%; min-height: 180px; font: 12px/1.5 ui-monospace, monospace; resize: vertical; }
+
+.sync-latest-attempt { border: 1px solid var(--red); border-left-width: 3px; border-radius: 8px; padding: 11px; color: var(--red); background: var(--raised); font: normal .8rem/1.4 Arial, sans-serif; }
+
+#syncSupportDetails > summary { box-sizing: border-box; min-height: 44px; padding-block: 10px; }
+#syncCopySupport { min-height: 44px; }

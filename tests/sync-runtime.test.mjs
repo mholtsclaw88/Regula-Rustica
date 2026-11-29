@@ -6,6 +6,7 @@ import { SyncEngine } from '../sync/engine.mjs';
 import { LocalSyncState, SYNC_STORAGE_KEYS, syncDiagnosticSummary } from '../sync/local-state.mjs';
 import { DOMAIN_ORDER, conflictPresentation } from '../sync/entities.mjs';
 import { premiumSyncAvailable } from '../sync/premium-access.mjs';
+import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from '../sync/support-diagnostics.mjs';
 
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
 const source = (await readFile(new URL('../sync/runtime.mjs', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
@@ -85,7 +86,7 @@ async function runtime({ edits = false, online = true, premium = true, failDownl
     SyncEngine, conflictPresentation, premiumSyncAvailable,
     LocalSyncState: class extends LocalSyncState { constructor() { super(storage); } },
     SupabaseSyncAdapter: class { constructor(client) { return client; } },
-    syncDiagnosticSummary,
+    syncDiagnosticSummary, SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode,
     setInterval: () => {}, clearTimeout: id => timers.delete(id),
     setTimeout: callback => { const id = {}; timers.set(id, callback); return id; }
   });

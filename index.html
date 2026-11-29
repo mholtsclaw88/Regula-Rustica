@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css?v=calendar-clearance-v1">
   <link rel="stylesheet" href="housekeeping.css?v=calendar-clearance-v1">
-  <link rel="stylesheet" href="cloud-auth.css">
+  <link rel="stylesheet" href="cloud-auth.css?v=sync-diagnostics-v1">
   <link rel="stylesheet" href="onboarding.css?v=standard-onboarding-v1">
   <title>Regula Rustica</title>
   <script src="housekeeping-data.js?v=today-focus-v1" defer></script>
@@ -21,7 +21,7 @@
   <script src="records-relationships.js?v=data-entry-forms-v2" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=identity-release-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=sync-diagnostics-v1" type="module"></script>
 </head>
 <body>
   <section class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -666,6 +666,7 @@
           <header class="account-cloud-dialog-head"><h3 id="accountCloudDeviceTitle">This device &amp; synchronization</h3><button class="btn secondary" type="button" data-account-cloud-close>Close</button></header>
           <div id="syncControls" class="form-grid">
             <p id="syncStatus" class="cloud-status" role="status">Cloud synchronization is not connected.</p>
+            <p id="syncLatestAttempt" class="sync-latest-attempt" role="alert" hidden></p>
             <div id="syncRecoveryActions" class="form-grid hidden">
               <p class="muted" id="syncRecoveryDescription"></p>
               <button class="btn primary" id="syncRetryCloudRecovery" type="button">Retry cloud download</button>
@@ -684,6 +685,16 @@
               <div class="muted" id="syncDiagnosticsBody"></div>
             </details>
             <div id="syncConflicts" class="form-grid"></div>
+            <details id="syncSupportDetails">
+              <summary>Sync support details</summary>
+              <div class="form-grid sync-support-details">
+                <p id="syncSupportSummary" class="muted"></p>
+                <p class="muted">These details describe app and connection status, waiting changes and Task-link checks. Names, records, quantities, notes and account details are excluded. Nothing is sent automatically.</p>
+                <button class="btn secondary" id="syncCopySupport" type="button">Copy support details</button>
+                <p id="syncSupportCopyStatus" class="muted" role="status"></p>
+                <textarea id="syncSupportCopyText" aria-label="Support details to select and copy" readonly hidden></textarea>
+              </div>
+            </details>
             <details class="hidden" id="syncRecovery">
               <summary>Device sync recovery</summary>
               <div class="form-grid">

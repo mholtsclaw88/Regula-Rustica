@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url), root = new URL('../', import.meta.url);
+const engine = process.env.STORAGE_TEST_BROWSER || 'chromium';
+const directory = process.env.SYNC_SUPPORT_SCREENSHOTS, screenshots = [];
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname;
+  if (path === '/cloud-runtime-config.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end('window.REGULA_RUSTICA_CLOUD_CONFIG={};'); return; }
+  try { const file = new URL(`.${path === '/' ? '/index.html' : path}`, root); if (!file.href.startsWith(root.href)) throw Error('Invalid path'); const content = await readFile(file); res.writeHead(200, { 'Content-Type': ({ '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png' })[extname(file.pathname)] || 'application/octet-stream' }); res.end(content); } catch { res.writeHead(404); res.end('Not found'); }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const url = `http://127.0.0.1:${server.address().port}`;
+let browser;
+async function ready(page) { await page.waitForFunction(() => window.RegulaRusticaLocal && window.RegulaRusticaSync && !document.querySelector('.device-storage-startup')); }
+async function capture(page, state) {
+  if (!directory) return;
+  await mkdir(directory, { recursive: true });
+  for (const width of [360,390,1440]) {
+    await page.setViewportSize({width,height:844});
+    await page.locator('#syncCopySupport').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const controls=await page.evaluate(()=>['#syncCopySupport','#syncSupportDetails > summary'].map(selector=>{
+      const el=document.querySelector(selector),r=el.getBoundingClientRect(),head=document.querySelector('.account-cloud-dialog-head').getBoundingClientRect(),dialog=document.querySelector('#accountCloudDeviceDetails').getBoundingClientRect();
+      const ceiling=Math.max(0,head.bottom),floor=Math.min(innerHeight,dialog.bottom);
+      return {selector,bounds:r.toJSON(),ceiling,floor,clear:r.top>=ceiling&&r.bottom<=floor,hit:[.2,.5,.8].every(f=>{const hit=document.elementFromPoint(r.x+r.width*f,r.y+r.height/2);return hit===el||el.contains(hit);})};
+    }));
+    for(const c of controls)assert.ok(c.clear&&c.hit&&c.bounds.height>=44,JSON.stringify({state,width,control:c}));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    const path=directory+'/'+engine+'-'+state+'-'+width+'.png';await page.screenshot({path,animations:'disabled'});screenshots.push({path,state,width,controls});
+  }
+}
+
+try {
+  browser = await require('playwright')[engine].launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage(), errors = []; page.on('pageerror', error => errors.push(error.message));
+  await context.addInitScript(() => { if (sessionStorage.getItem('synthetic-seeded')) return; sessionStorage.setItem('synthetic-seeded', 'yes'); localStorage.setItem('regulaRusticaV5', JSON.stringify({ schemaVersion: 14, settings: { homesteadName: 'Synthetic Test Homestead', onboarding: { version: 1, completed: true, step: 8 } }, records: [], tasks: [], people: [], documents: [], attachments: [], events: [], notes: [], ledger: [], ledgerAllocations: [], relationships: [], assignments: [], calendarEvents: [], yieldEntries: [], choreWindows: [] })); });
+  await page.goto(url); await ready(page);
+  const original = await page.evaluate(async () => {
+    const { LocalSyncState } = await import('/sync/local-state.mjs'); const { toCloud, DOMAIN_ORDER, COLLECTIONS } = await import('/sync/entities.mjs');
+    const stamp = '2026-10-01T12:00:00.000Z', recordId = crypto.randomUUID(), taskId = crypto.randomUUID();
+    const data = window.RegulaRusticaLocal.read();
+    data.records = [{ id: recordId, name: 'Synthetic Dairy Cow', type: 'Animal', status: 'Active', identity: { species: 'Cattle', purpose: 'Dairy' }, stewardship: {}, createdAt: stamp, updatedAt: stamp }];
+    data.tasks = [{ id: taskId, recordId, title: 'Synthetic morning milking', status: 'completed', completed: true, completedAt: stamp, dueDate: '2026-10-01', yieldType: 'milk', createdAt: stamp, updatedAt: stamp }];
+    data.yieldEntries = [{ id: crypto.randomUUID(), recordId, taskId, type: 'milk', session: 'morning', occurredAt: stamp, quantity: 2, unit: 'gal', details: 'Synthetic production', createdAt: stamp, updatedAt: stamp }];
+    await window.RegulaRusticaLocal.write(data, 'sync');
+    const normalized = window.RegulaRusticaLocal.read(), state = new LocalSyncState(window.RegulaRusticaStorage);
+    state.bind(crypto.randomUUID()); state.state.initialSyncCompleted = true;
+    for (const table of DOMAIN_ORDER) for (const row of normalized[COLLECTIONS[table]] || []) { const entity = state.entity(table, row.id); entity.cloudVersion = 1; entity.cloudRow = { ...toCloud(table, row, state), homestead_id: state.state.homesteadId, version: 1, created_at: row.createdAt, updated_at: row.updatedAt, deleted_at: row.deletedAt || null }; }
+    const entry = normalized.yieldEntries[0], op = state.enqueue({ table: 'yield_entries', localId: entry.id, type: 'create', payload: toCloud('yield_entries', entry, state) });
+    state.fail(op, Object.assign(new Error('Task belongs to another Homestead'), { code: '23503' }));
+    const entity = state.entity('tasks', taskId); entity.cloudId = crypto.randomUUID(); entity.cloudRow.id = entity.cloudId;
+    state.save(); await state.flush();
+    return { operation: op, canonical: entity.cloudId, localTaskId: taskId, homestead: state.state.homesteadId };
+  });
+  await page.reload(); await ready(page);
+  assert.equal(await page.evaluate(() => JSON.parse(window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1')).outbox[0].lastErrorCode), '23503');
+  const connectFixture = original => {
+    window.yieldFixture = { calls: [] }; window.supportFixture={mode:'reject',copied:null,denyCopy:false}; Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(text){if(window.supportFixture.denyCopy)throw Error('Synthetic clipboard denial');window.supportFixture.copied=text;}}});
+    const client = {
+      from() { const query = { select() { return this; }, eq() { return this; }, is() { return this; }, or() { return this; }, order() { return this; }, limit() { return this; }, then(resolve, reject) { window.supportFixture.reads=(window.supportFixture.reads||0)+1; if(window.supportFixture.holdPull){window.supportFixture.holdPull=false;return new Promise(done=>{window.releaseSupportPull=()=>done({data:null,error:{code:'FETCH',message:'PRIVATE old-context connection failure'}});}).then(resolve,reject);}return Promise.resolve({ data: [], count: 0, error: null }).then(resolve, reject); } }; return query; },
+      async rpc(name, args) {
+        window.yieldFixture.calls.push({ name, args }); if(window.supportFixture.mode==='reject')return {data:null,error:{code:'23503',message:'Task belongs to another Homestead'}}; if(window.supportFixture.mode==='conflict')return {data:{status:'conflict',row:{...args.operation_payload,id:args.target_id,homestead_id:original.homestead,version:4}},error:null};
+        if (name !== 'apply_housekeeping_sync_operation' || args.target_table !== 'yield_entries') throw Error('Unexpected synthetic cloud mutation');
+        const durable = (await window.RegulaRusticaStorage.backend.readAll()).get('regulaRusticaSyncV1');
+        const op = JSON.parse(durable).outbox.find(item => item.rowId === args.target_id);
+        if (op.idempotencyKey !== args.operation_key || op.payload.details.task_id !== original.canonical) throw Error('Repair was not durably committed');
+        return { data: { status: 'applied', row: { ...args.operation_payload, id: args.target_id, homestead_id: original.homestead, version: 1 } }, error: null };
+      }
+    };
+    const context = { client, session: { access_token: 'synthetic-session', user: { id: 'synthetic-user' } }, homesteadId: original.homestead, role: 'steward', homesteadIdentity: { name: 'Synthetic Test Homestead' }, premium: { plan_key: 'premium', status: 'active', ends_at: null } };
+    window.REGULA_RUSTICA_CLOUD_CONTEXT = context; window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context', { detail: context }));
+  };
+  await page.evaluate(connectFixture, original);
+  await page.locator('button[data-view=settings]:visible').click(); await page.locator('[data-settings-category=cloud]').click(); await page.locator('[data-account-cloud-open=accountCloudDeviceDetails]').click();
+  await page.locator('#syncNow').waitFor({ state: 'visible' }); await page.waitForFunction(() => !document.querySelector('#syncNow').disabled && document.querySelector('#syncConflicts').textContent.includes('23503'));
+  const summary=page.locator('#syncSupportDetails > summary');
+  await summary.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('#syncSupportDetails').open);
+  assert.match(await page.locator('#syncSupportSummary').textContent(),/sync-diagnostics-v1.*Not attempted/);
+  await capture(page,'retained-rejection');
+  const copy=async()=>{await page.locator('#syncCopySupport').click();return JSON.parse(await page.evaluate(()=>window.supportFixture.copied));};
+  const first=await copy();assert.equal(first.yieldChanges[0].taskLinkCheck,'PROVEN_CANONICAL_TASK_CHANGE');
+  const before=await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1'));
+  await page.evaluate(()=>{const originalRead=window.RegulaRusticaLocal.read.bind(window.RegulaRusticaLocal);let fail=true;window.RegulaRusticaLocal.read=()=>{if(fail&&!new Error().stack.includes('currentSupportReport')){fail=false;throw Object.assign(new Error('PRIVATE synthetic working-copy failure'),{code:'DEVICE_STORAGE_READ'});}return originalRead();};});
+  await page.locator('#syncNow').click();await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled&&document.querySelector('#syncLatestAttempt').textContent.includes('working copy'));
+  assert.match(await page.locator('#syncConflicts').textContent(),/23503/);assert.doesNotMatch(await page.locator('#syncLatestAttempt').textContent(),/PRIVATE/);
+  const failed=await copy();assert.equal(failed.lastManualAttempt.outcome,'failed');assert.equal(failed.lastManualAttempt.errorCode,'DEVICE_STORAGE_READ');assert.equal(failed.yieldChanges[0].attempts,1);assert.equal(await page.evaluate(()=>window.yieldFixture.calls.length),0);
+  assert.equal(failed.activity.engineRunning,true); assert.equal(await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1')),before);
+  await capture(page,'latest-failure');
+  // A failed idle attempt must disappear visibly on connection change, before Copy/toggle refreshes anything.
+  const failedReset=await page.evaluate(()=>{const next={...window.REGULA_RUSTICA_CLOUD_CONTEXT,homesteadId:crypto.randomUUID()};window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context',{detail:next}));return {hidden:document.querySelector('#syncLatestAttempt').hidden,text:document.querySelector('#syncLatestAttempt').textContent,summary:document.querySelector('#syncSupportSummary').textContent,status:document.querySelector('#syncStatus').textContent};});
+  assert.equal(failedReset.hidden,true);assert.equal(failedReset.text,'');assert.match(failedReset.summary,/for this connection: Not attempted/);assert.match(failedReset.status,/different Homestead/);
+  // Independent next scenario reopens the document: the known pre-existing synchronous-failure running-promise latch is not repaired by diagnostics.
+  await page.reload();await ready(page);await page.evaluate(connectFixture,original);
+  await page.locator('button[data-view=settings]:visible').click();await page.locator('[data-settings-category=cloud]').click();await page.locator('[data-account-cloud-open=accountCloudDeviceDetails]').click();await summary.click();await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled);
+  await page.locator('#syncNow').click();await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled&&document.querySelector('#syncSupportSummary').textContent.includes('Finished checking')).catch(async error=>{console.log(await page.evaluate(()=>({status:document.querySelector('#syncStatus').textContent,support:document.querySelector('#syncSupportSummary').textContent,latest:document.querySelector('#syncLatestAttempt').textContent,calls:window.yieldFixture.calls})));throw error;});
+  const rejected=await copy();assert.equal(rejected.lastManualAttempt.outcome,'completed_waiting');assert.equal(rejected.yieldChanges[0].lastErrorCode,'23503');assert.ok(rejected.yieldChanges[0].attempts>1);assert.equal(rejected.yieldChanges[0].taskLinkCheck,'TASK_LINK_UNCHANGED');assert.equal(await page.locator('#syncLatestAttempt').isVisible(),false);
+  await capture(page,'current-rejection');
+  await context.setOffline(true);await page.waitForFunction(()=>navigator.onLine===false);await page.waitForFunction(()=>document.querySelector('#syncNow').disabled);
+  const offline=await copy();assert.equal(offline.connection.online,false);await capture(page,'offline');
+  await context.setOffline(false);await page.waitForFunction(()=>navigator.onLine===true);await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled);
+  await page.evaluate(()=>{window.supportFixture.mode='conflict';});await page.locator('#syncNow').click();await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled&&document.querySelector('#syncConflicts [data-choice]'));
+  const waiting=await copy();assert.equal(waiting.lastManualAttempt.outcome,'completed_waiting');assert.equal(waiting.unresolvedConflicts,1);await capture(page,'completed-waiting');
+  await page.locator('#syncCopySupport').focus();await page.keyboard.press('Enter');assert.match(await page.locator('#syncSupportCopyStatus').textContent(),/copied/);
+  const reportText=await page.evaluate(()=>window.supportFixture.copied);
+  for(const secret of [original.homestead,original.localTaskId,original.canonical,original.operation.localId,original.operation.rowId,'synthetic-session','synthetic-user','Synthetic Dairy Cow','Synthetic production'])assert.ok(!reportText.includes(secret));
+  await page.evaluate(()=>{window.supportFixture.denyCopy=true;});await page.locator('#syncCopySupport').focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>!document.querySelector('#syncSupportCopyText').hidden);
+  assert.match(await page.locator('#syncSupportCopyStatus').textContent(),/Copy is unavailable/);assert.equal(await page.locator('#syncSupportCopyText').evaluate(el=>el===document.activeElement&&el.selectionEnd===el.value.length),true);assert.doesNotMatch(await page.locator('#syncSupportCopyStatus').textContent(),/details copied/);
+  await capture(page,'copy-support-result');
+  // Current report is recomputed across a changed context, without sending or altering the queued work.
+  const durableBefore=await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1'));
+  const completedReset=await page.evaluate(()=>{const context={...window.REGULA_RUSTICA_CLOUD_CONTEXT,homesteadId:crypto.randomUUID()};window.REGULA_RUSTICA_CLOUD_CONTEXT=context;window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context',{detail:context}));return {hidden:document.querySelector('#syncLatestAttempt').hidden,text:document.querySelector('#syncLatestAttempt').textContent,summary:document.querySelector('#syncSupportSummary').textContent,status:document.querySelector('#syncStatus').textContent};});
+  assert.equal(completedReset.hidden,true);assert.equal(completedReset.text,'');assert.match(completedReset.summary,/for this connection: Not attempted/);assert.match(completedReset.status,/different Homestead/);
+  await page.locator('#syncCopySupport').click();const mismatch=JSON.parse(await page.locator('#syncSupportCopyText').inputValue());assert.equal(mismatch.connection.contextMatches,false);assert.equal(mismatch.connection.engineConnected,false);assert.equal(mismatch.lastManualAttempt,null);assert.equal(await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1')),durableBefore);
+  // A deferred old attempt must not attach its result or failure to a new connection.
+  const beforeReconnectReads=await page.evaluate(()=>window.supportFixture.reads||0);
+  await page.evaluate(original=>{const next={...window.REGULA_RUSTICA_CLOUD_CONTEXT,homesteadId:original.homestead};window.REGULA_RUSTICA_CLOUD_CONTEXT=next;window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context',{detail:next}));},original);
+  await page.waitForFunction(previous=>(window.supportFixture.reads||0)>previous,beforeReconnectReads);await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled);await page.evaluate(()=>{window.supportFixture.holdPull=true;window.RegulaRustica={...window.RegulaRustica,syncLocalAttachments:()=>new Promise(()=>{})};});await page.locator('#syncNow').click();await page.waitForFunction(()=>typeof window.releaseSupportPull==='function');
+  await page.locator('#syncCopySupport').click();const busy=JSON.parse(await page.locator('#syncSupportCopyText').inputValue());assert.equal(busy.activity.actionInProgress,true);assert.equal(busy.activity.engineRunning,true);assert.equal(busy.syncNow.prerequisite,'BUSY');assert.equal(busy.lastManualAttempt.outcome,'running');
+  await page.evaluate(()=>{const next={...window.REGULA_RUSTICA_CLOUD_CONTEXT,homesteadId:crypto.randomUUID(),session:{access_token:'PRIVATE changed token',user:{id:'PRIVATE changed account'}}};window.REGULA_RUSTICA_CLOUD_CONTEXT=next;window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context',{detail:next}));window.releaseSupportPull();});
+  await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled);await page.locator('#syncCopySupport').click();const afterLate=JSON.parse(await page.locator('#syncSupportCopyText').inputValue());assert.equal(afterLate.lastManualAttempt,null);assert.equal(afterLate.connection.contextMatches,false);assert.equal(afterLate.connection.engineConnected,false);assert.equal(await page.locator('#syncLatestAttempt').isVisible(),false);assert.match(await page.locator('#syncSupportSummary').textContent(),/for this connection: Not attempted/);assert.doesNotMatch(JSON.stringify(afterLate),/PRIVATE/);
+  assert.deepEqual(errors, []);
+  if(directory)await writeFile(directory+'/'+engine+'-manifest.json',JSON.stringify(screenshots,null,2));
+  console.log('PASS '+engine+': retained23503 + new pre-upload failure, failed/completed-waiting manual results, privacy, current context, offline, keyboard copy and denied clipboard selection fallback; '+screenshots.length+' viewport captures');
+  await context.close();
+} finally {await browser?.close();await new Promise(resolve=>server.close(resolve));}
