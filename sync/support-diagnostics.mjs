@@ -1,5 +1,5 @@
 // Deliberately allowlisted support metadata. Never spread application objects.
-export const SYNC_SUPPORT_BUILD = 'sync-context-guard-v1';
+export const SYNC_SUPPORT_BUILD = 'sync-running-recovery-v1';
 const ERROR_CODES = new Set(['23503', '23505', '23514', 'P0002', 'FETCH', 'NETWORK_ERROR', 'DEVICE_STORAGE_READ', 'DEVICE_STORAGE_WRITE', 'DEVICE_STORAGE_UNAVAILABLE', 'SYNC_DEPENDENCY', 'LEGACY_TARGET_MISSING', 'SYNC_BLOCKED', 'SYNC_RETRYABLE', '408', '425', '429', '500', '502', '503', '504']);
 export function supportErrorCode(error) {
   const value = String(error?.code || error?.status || error?.statusCode || '').toUpperCase();

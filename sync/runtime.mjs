@@ -1,9 +1,9 @@
 import { SupabaseSyncAdapter } from './cloud-adapter.mjs';
-import { SyncEngine } from './engine.mjs?v=sync-context-guard-v1';
+import { SyncEngine } from './engine.mjs?v=sync-running-recovery-v1';
 import { conflictPresentation } from './entities.mjs';
-import { LocalSyncState, syncDiagnosticSummary } from './local-state.mjs?v=sync-context-guard-v1';
+import { LocalSyncState, syncDiagnosticSummary } from './local-state.mjs?v=sync-running-recovery-v1';
 import { premiumSyncAvailable } from './premium-access.mjs';
-import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from './support-diagnostics.mjs?v=sync-context-guard-v1';
+import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from './support-diagnostics.mjs?v=sync-running-recovery-v1';
 
 const state = new LocalSyncState();
 const status = document.querySelector('#syncStatus');
