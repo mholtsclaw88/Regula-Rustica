@@ -48,3 +48,17 @@ keys are:
 
 The UI indication is informational; the server-side feature check is the access
 control boundary.
+
+## Invitation creation prerequisite
+
+Account & Storage shows invitation creation only after verified Steward access
+and active Premium. Standard, expired, unavailable, and pending plan checks keep
+creation unavailable and explain the prerequisite before the form. Existing
+invitation management and revocation remain available to authorized Stewards.
+The View Premium plan action opens the existing plan details.
+
+Creation rechecks the session, Homestead, role, capability, and entitlement before
+calling the existing protected RPC. A refresh invalidates earlier access, and a
+late response cannot publish its private link under a changed account context.
+Repeated creation requests are blocked while one is pending. These UI checks do
+not replace backend authorization or affect ordinary local work.
