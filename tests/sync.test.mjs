@@ -2133,3 +2133,82 @@ test('two clean Reset-to-Cloud devices converge across every current forward-syn
   assertClean(deviceA);
   assertClean(deviceB);
 });
+
+for (const failure of ['local read', 'reconciliation', 'awaited flush', 'awaited network', 'status callback']) {
+  test(`sync releases its active run after ${failure} failure and retries without reload`, async () => {
+    const local = blank(); local.records.push(record());
+    const h = harness(local);
+    h.state.bind(crypto.randomUUID()); h.state.state.initialSyncCompleted = true;
+    h.engine.queueLocalChanges(blank(), local);
+    const queued = structuredClone(h.state.state.outbox);
+    const content = structuredClone(h.local());
+    let fail = true;
+    const injected = Object.assign(new Error(`Synthetic ${failure} failure`), { code: 'DEVICE_STORAGE_READ' });
+    const read = h.engine.readLocal;
+    const reconcile = h.engine.reconcileUntrackedLocalChanges.bind(h.engine);
+    const flush = h.state.flush.bind(h.state);
+    const pull = h.engine.pull.bind(h.engine);
+    if (failure === 'local read') h.engine.readLocal = () => { if (fail) throw injected; return read(); };
+    if (failure === 'reconciliation') h.engine.reconcileUntrackedLocalChanges = () => { if (fail) throw injected; return reconcile(); };
+    if (failure === 'awaited flush') h.state.flush = async () => { await Promise.resolve(); if (fail) throw injected; return flush(); };
+    if (failure === 'awaited network') h.engine.pull = async () => { await Promise.resolve(); if (fail) throw injected; return pull(); };
+    if (failure === 'status callback') h.engine.onStatus = status => { if (fail && status === 'syncing') throw injected; };
+    await assert.rejects(h.engine.sync(), /Synthetic/);
+    assert.equal(h.engine.running, null);
+    assert.deepEqual(h.local(), content);
+    if (['local read', 'reconciliation', 'status callback', 'awaited flush'].includes(failure)) {
+      // push already clears dependency metadata before its durability barrier.
+      const expected = failure === 'awaited flush' ? queued.map(op => ({ ...op, blockedBy: [] })) : queued;
+      assert.deepEqual(h.state.state.outbox, expected);
+      assert.deepEqual(JSON.parse(h.storage.getItem(SYNC_STORAGE_KEYS.state)).outbox, queued);
+      assert.equal(h.cloud.calls.length, 0);
+    }
+    fail = false;
+    await h.engine.sync({ retryBlocked: true });
+    assert.equal(h.engine.running, null);
+    assert.equal(h.state.state.outbox.length, 0);
+    assert.equal(h.cloud.rows.records.length, 1);
+    assert.equal(h.cloud.calls.length, 1);
+    assert.equal(h.cloud.calls[0].idempotencyKey, queued[0].idempotencyKey);
+    assert.deepEqual(h.cloud.calls[0].payload, queued[0].payload);
+  });
+}
+
+test('concurrent sync calls share active work and release after successful completion', async () => {
+  const local = blank(); local.records.push(record());
+  const h = harness(local);
+  h.state.bind(crypto.randomUUID()); h.state.state.initialSyncCompleted = true;
+  h.engine.queueLocalChanges(blank(), local);
+  const original = h.cloud.apply.bind(h.cloud);
+  let release;
+  const barrier = new Promise(resolve => { release = resolve; });
+  h.cloud.apply = async operation => { await barrier; return original(operation); };
+  const first = h.engine.sync();
+  const second = h.engine.sync();
+  assert.ok(h.engine.running);
+  release(); await Promise.all([first, second]);
+  assert.equal(h.cloud.calls.length, 1);
+  assert.equal(h.engine.running, null);
+  await h.engine.sync();
+  assert.equal(h.cloud.calls.length, 1);
+  assert.equal(h.engine.running, null);
+});
+
+for (const status of ['synced', 'problem']) {
+  test(`sync releases its active run when the ${status} status callback throws`, async () => {
+    const h = harness();
+    h.state.bind(crypto.randomUUID()); h.state.state.initialSyncCompleted = true;
+    const reconcile = h.engine.reconcileUntrackedLocalChanges.bind(h.engine);
+    let fail = true;
+    if (status === 'problem') h.engine.reconcileUntrackedLocalChanges = () => {
+      if (fail) throw new Error('Synthetic startup failure');
+      return reconcile();
+    };
+    h.engine.onStatus = kind => { if (fail && kind === status) throw new Error('Synthetic status callback failure'); };
+    await assert.rejects(h.engine.sync(), /Synthetic status callback failure/);
+    assert.equal(h.engine.running, null);
+    fail = false;
+    await h.engine.sync();
+    assert.equal(h.engine.running, null);
+  });
+}

@@ -79,7 +79,7 @@ try {
   await page.locator('#syncNow').waitFor({ state: 'visible' }); await page.waitForFunction(() => !document.querySelector('#syncNow').disabled && document.querySelector('#syncConflicts').textContent.includes('23503'));
   const summary=page.locator('#syncSupportDetails > summary');
   await summary.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('#syncSupportDetails').open);
-  assert.match(await page.locator('#syncSupportSummary').textContent(),/sync-context-guard-v1.*Not attempted/);
+  assert.match(await page.locator('#syncSupportSummary').textContent(),/sync-running-recovery-v1.*Not attempted/);
   await capture(page,'retained-rejection');
   const copy=async()=>{await page.locator('#syncCopySupport').click();return JSON.parse(await page.evaluate(()=>window.supportFixture.copied));};
   const first=await copy();assert.equal(first.yieldChanges[0].taskLinkCheck,'PROVEN_CANONICAL_TASK_CHANGE');
@@ -88,12 +88,12 @@ try {
   await page.locator('#syncNow').click();await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled&&document.querySelector('#syncLatestAttempt').textContent.includes('working copy'));
   assert.match(await page.locator('#syncConflicts').textContent(),/23503/);assert.doesNotMatch(await page.locator('#syncLatestAttempt').textContent(),/PRIVATE/);
   const failed=await copy();assert.equal(failed.lastManualAttempt.outcome,'failed');assert.equal(failed.lastManualAttempt.errorCode,'DEVICE_STORAGE_READ');assert.equal(failed.yieldChanges[0].attempts,1);assert.equal(await page.evaluate(()=>window.yieldFixture.calls.length),0);
-  assert.equal(failed.activity.engineRunning,true); assert.equal(await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1')),before);
+  assert.equal(failed.activity.engineRunning,false); assert.equal(await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1')),before);
   await capture(page,'latest-failure');
   // A failed idle attempt must disappear visibly on connection change, before Copy/toggle refreshes anything.
   const failedReset=await page.evaluate(()=>{const next={...window.REGULA_RUSTICA_CLOUD_CONTEXT,homesteadId:crypto.randomUUID()};window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context',{detail:next}));return {hidden:document.querySelector('#syncLatestAttempt').hidden,text:document.querySelector('#syncLatestAttempt').textContent,summary:document.querySelector('#syncSupportSummary').textContent,status:document.querySelector('#syncStatus').textContent};});
   assert.equal(failedReset.hidden,true);assert.equal(failedReset.text,'');assert.match(failedReset.summary,/for this connection: Not attempted/);assert.match(failedReset.status,/different Homestead/);
-  // Independent next scenario reopens the document: the known pre-existing synchronous-failure running-promise latch is not repaired by diagnostics.
+  // Independent server-rejection scenario starts from the same durable queue in a fresh document.
   await page.reload();await ready(page);await page.evaluate(connectFixture,original);
   await page.locator('button[data-view=settings]:visible').click();await page.locator('[data-settings-category=cloud]').click();await page.locator('[data-account-cloud-open=accountCloudDeviceDetails]').click();await summary.click();await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled);
   await page.locator('#syncNow').click();await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled&&document.querySelector('#syncSupportSummary').textContent.includes('Finished checking')).catch(async error=>{console.log(await page.evaluate(()=>({status:document.querySelector('#syncStatus').textContent,support:document.querySelector('#syncSupportSummary').textContent,latest:document.querySelector('#syncLatestAttempt').textContent,calls:window.yieldFixture.calls})));throw error;});

@@ -382,9 +382,10 @@ export class SyncEngine {
       throw new Error('Cloud recovery must finish before uploading changes.');
     }
     if (this.running) return this.running;
-    this.running = (async () => {
-      this.onStatus('syncing');
+    // Defer the body until the active promise is installed, including synchronous failures.
+    this.running = Promise.resolve().then(async () => {
       try {
+        this.onStatus('syncing');
         this.reconcileUntrackedLocalChanges();
         await this.push({ retryBlocked });
         await this.pull();
@@ -404,7 +405,7 @@ export class SyncEngine {
         this.onStatus(navigator.onLine ? 'problem' : 'offline', error);
         throw error;
       } finally { this.running = null; }
-    })();
+    });
     return this.running;
   }
 
