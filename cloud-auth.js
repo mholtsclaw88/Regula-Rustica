@@ -43,8 +43,37 @@ async function initializeCloud() {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
 
-  const setBusy = busy => document.querySelectorAll('.cloud-card button, .cloud-card input, .cloud-card select, .premium-card button, .premium-card input')
-    .forEach(element => { element.disabled = busy; });
+  let invitationAccess = null;
+  let accountRefresh = 0;
+  let busy = false;
+  let invitationCreateInProgress = false;
+
+  function invitationAllowed() {
+    return Boolean(invitationAccess?.canManage && !invitationAccess.error
+      && premiumCloudEntitled(invitationAccess.premium));
+  }
+
+  function renderInvitationPrerequisite() {
+    const allowed = invitationAllowed();
+    invitationForm.classList.toggle('hidden', !allowed);
+    invitationForm.querySelectorAll('input, select, button').forEach(control => { control.disabled = busy || invitationCreateInProgress || !allowed; });
+    const notice = document.querySelector('#cloudInvitationPrerequisite');
+    notice.classList.toggle('hidden', allowed);
+    notice.textContent = !invitationAccess ? 'Checking invitation access…'
+      : invitationAccess.managementError ? 'Invitation access could not be checked. Invitations are unavailable until it can be verified. Local work remains available.'
+      : !invitationAccess.canManage ? 'Only a Homestead Steward can create invitations.'
+      : invitationAccess.error ? 'Premium status could not be checked. Invitations are unavailable until it can be verified. Local work remains available.'
+      : `${invitationAccess.premium?.ends_at && Date.parse(invitationAccess.premium.ends_at) <= Date.now() ? 'Premium has expired. ' : ''}Premium is required to invite someone to this shared Homestead. Local work and existing member management remain available.`;
+    document.querySelector('#cloudInvitationPlan').classList.toggle('hidden', allowed || !invitationAccess?.canManage);
+    if (!allowed) clearInvitationResult();
+  }
+
+  const setBusy = value => {
+    busy = value;
+    document.querySelectorAll('.cloud-card button, .cloud-card input, .cloud-card select, .premium-card button, .premium-card input')
+      .forEach(element => { element.disabled = value; });
+    renderInvitationPrerequisite();
+  };
 
   const formatDate = value => new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium', timeStyle: 'short'
@@ -80,8 +109,12 @@ async function initializeCloud() {
 
   async function loadPremiumEntitlement(hasMembership) {
     if (!hasMembership) return { entitlement: null, error: null };
-    const result = await client.rpc('current_premium_entitlement');
-    return { entitlement: result.data?.[0] || null, error: result.error || null };
+    try {
+      const result = await client.rpc('current_premium_entitlement');
+      return { entitlement: result.data?.[0] || null, error: result.error || null };
+    } catch (error) {
+      return { entitlement: null, error };
+    }
   }
 
   function renderInvitations(invitations = []) {
@@ -133,6 +166,9 @@ async function initializeCloud() {
   }
 
   async function refreshAccount(session, event = '') {
+    const refresh = ++accountRefresh;
+    invitationAccess = null;
+    renderInvitationPrerequisite();
     const user = session?.user;
     authForm.classList.toggle('hidden', Boolean(user));
     signedIn.classList.toggle('hidden', !user);
@@ -179,7 +215,10 @@ async function initializeCloud() {
       homesteadIdentity = result.data;
     }
     const premiumResult = await loadPremiumEntitlement(hasMembership);
+    if (refresh !== accountRefresh) return;
     const mayManageMembers = hasMembership && Boolean(canManageMembers);
+    invitationAccess = { homesteadId, userId: user.id, canManage: mayManageMembers && role === 'steward', premium: premiumResult.entitlement, error: premiumResult.error };
+    renderInvitationPrerequisite();
     membership.classList.toggle('hidden', !hasMembership);
     onboarding.classList.toggle('hidden', hasMembership);
     memberManagement.classList.toggle('hidden', !mayManageMembers);
@@ -246,14 +285,55 @@ async function initializeCloud() {
   }
 
   async function createInvitation(email, role) {
+    if (invitationCreateInProgress) throw new Error('An invitation is already being created. Wait for it to finish.');
+    invitationCreateInProgress = true;
+    renderInvitationPrerequisite();
+    try {
+      return await createVerifiedInvitation(email, role);
+    } finally {
+      invitationCreateInProgress = false;
+      renderInvitationPrerequisite();
+    }
+  }
+
+  async function createVerifiedInvitation(email, role) {
+    if (!invitationAllowed()) throw new Error(document.querySelector('#cloudInvitationPrerequisite').textContent);
+    const access = invitationAccess;
+    const refresh = accountRefresh;
+    // Recheck before creating: the plan or role may have changed since the form opened.
+    let verified;
+    try {
+      verified = await Promise.all([
+        client.auth.getSession(), client.rpc('current_homestead_id'), client.rpc('current_member_role'),
+        client.rpc('has_capability', { capability: 'manage_members' }), loadPremiumEntitlement(true)
+      ]);
+    } catch (error) {
+      if (refresh === accountRefresh && invitationAccess === access) {
+        invitationAccess = { ...access, canManage: false, managementError: error, error };
+        renderInvitationPrerequisite();
+      }
+      throw error;
+    }
+    const [{ data: { session }, error: sessionError }, homestead, currentRole, capability, premium] = verified;
+    if (refresh !== accountRefresh || invitationAccess !== access) throw new Error('Account access changed. Review invitation access and try again.');
+    const managementError = sessionError || homestead.error || currentRole.error || capability.error;
+    const error = managementError || premium.error;
+    invitationAccess = { homesteadId: homestead.data, userId: session?.user?.id,
+      canManage: !managementError && currentRole.data === 'steward' && Boolean(capability.data) && homestead.data === access.homesteadId && session?.user?.id === access.userId,
+      premium: premium.entitlement, managementError, error };
+    renderInvitationPrerequisite();
+    if (!invitationAllowed()) throw new Error(document.querySelector('#cloudInvitationPrerequisite').textContent);
+    const verifiedAccess = invitationAccess;
     const result = await client.rpc('create_invitation', {
       invitation_email: email,
       invitation_role: role
     });
     if (result.error) throw result.error;
+    if (refresh !== accountRefresh || invitationAccess !== verifiedAccess || !invitationAllowed()) throw new Error('Account access changed. Review invitations for the original Homestead before creating another.');
     const invitation = result.data?.[0];
     if (!invitation?.raw_token) throw new Error('The private invitation could not be created.');
     await refreshInvitations();
+    if (refresh !== accountRefresh || invitationAccess !== verifiedAccess || !invitationAllowed()) throw new Error('Account access changed. Review invitations for the original Homestead before creating another.');
     return { invitation, link: buildInvitationLink(invitation.raw_token, location.href) };
   }
 
@@ -313,6 +393,7 @@ async function initializeCloud() {
 
   invitationForm.addEventListener('submit', event => {
     event.preventDefault();
+    if (invitationCreateInProgress) return;
     run(async () => {
       clearInvitationResult();
       const result = await createInvitation(document.querySelector('#cloudInvitationEmail').value.trim(), roleSelect.value);

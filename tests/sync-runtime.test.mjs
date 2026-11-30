@@ -11,17 +11,18 @@ import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from '../sync
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
 const source = (await readFile(new URL('../sync/runtime.mjs', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
 
-test('an existing service worker cannot serve old code for any changed recovery module', async () => {
+test('current bootstrap and invitation assets bypass old caches while recovery modules retain their release URLs', async () => {
   const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
   const [html, bootstrap, runtime, worker] = await Promise.all(['index.html', 'app-bootstrap.mjs', 'sync/runtime.mjs', 'service-worker.js'].map(read));
-  const version = html.match(/app-bootstrap\.mjs\?v=([^"']+)/)[1];
-  assert.notEqual(version, 'device-storage-v1');
+  const bootstrapVersion = 'invitation-prerequisite-release-v1', recoveryVersion = 'sync-running-recovery-v1';
+  assert.ok(html.includes('app-bootstrap.mjs?v=' + bootstrapVersion));
+  assert.ok(bootstrap.includes('cloud-auth.js?v=' + bootstrapVersion));
+  assert.ok(worker.includes('regula-rustica-notifications-v1-' + bootstrapVersion));
+  for (const path of ['app-bootstrap.mjs', 'cloud-auth.js']) assert.ok(worker.includes(path + '?v=' + bootstrapVersion), path + ' must be available offline');
   for (const [code, path] of [[bootstrap, 'app.js'], [bootstrap, 'sync/runtime.mjs'], [runtime, 'engine.mjs'], [runtime, 'local-state.mjs']]) {
-    assert.ok(code.includes(`${path}?v=${version}`), `${path} must bypass the previous worker cache`);
+    assert.ok(code.includes(path + '?v=' + recoveryVersion), path + ' must retain the current recovery release');
   }
-  for (const path of ['app-bootstrap.mjs', 'app.js', 'sync/runtime.mjs', 'sync/engine.mjs', 'sync/local-state.mjs']) {
-    assert.ok(worker.includes(`${path}?v=${version}`), `${path} must be available offline`);
-  }
+  for (const path of ['app.js', 'sync/runtime.mjs', 'sync/engine.mjs', 'sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');
 });
 
 class Element extends EventTarget {

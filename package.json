@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "node tests/device-storage.browser.mjs && node tests/backup-restore.browser.mjs && node tests/generic-form-retry.browser.mjs && node tests/service-worker-lifecycle.browser.mjs && node tests/calendar-clearance.browser.mjs && node tests/yield-task-link-sync.browser.mjs && node tests/identity-pending.browser.mjs && node tests/sync-support.browser.mjs && node tests/sync-context.browser.mjs && node tests/sync-running-recovery.browser.mjs",
+    "test:browser": "node tests/device-storage.browser.mjs && node tests/backup-restore.browser.mjs && node tests/generic-form-retry.browser.mjs && node tests/service-worker-lifecycle.browser.mjs && node tests/calendar-clearance.browser.mjs && node tests/yield-task-link-sync.browser.mjs && node tests/identity-pending.browser.mjs && node tests/sync-support.browser.mjs && node tests/sync-context.browser.mjs && node tests/sync-running-recovery.browser.mjs && node tests/invitation-prerequisite.browser.mjs",
     "test:storage": "node --test tests/device-storage.test.mjs tests/sync.test.mjs tests/record-schema-version.test.mjs",
     "build:cloud-config": "node scripts/generate-cloud-config.mjs",
     "test:cloud-auth": "node --test tests/cloud-invitations.test.mjs",

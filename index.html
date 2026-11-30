@@ -21,7 +21,7 @@
   <script src="records-relationships.js?v=data-entry-forms-v2" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=sync-running-recovery-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=invitation-prerequisite-release-v1" type="module"></script>
 </head>
 <body>
   <section class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -604,7 +604,9 @@
                 <h3 id="inviteMemberTitle">Invite Member</h3>
                 <p class="muted">Create a private, single-use link. It expires after seven days; Regula Rustica does not email it automatically.</p>
               </div>
-              <form id="cloudInvitationForm" class="form-grid">
+              <p id="cloudInvitationPrerequisite" class="muted" role="status">Checking invitation access…</p>
+              <button class="btn secondary hidden" id="cloudInvitationPlan" type="button" data-account-cloud-open="accountCloudPremiumDetails" style="min-height:44px">View Premium plan</button>
+              <form id="cloudInvitationForm" class="form-grid hidden">
                 <label>Email<input id="cloudInvitationEmail" type="email" autocomplete="email" maxlength="254" required></label>
                 <label>Role
                   <select id="cloudInvitationRole" required>
