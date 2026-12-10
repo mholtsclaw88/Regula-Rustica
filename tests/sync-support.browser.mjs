@@ -74,6 +74,31 @@ try {
     const context = { client, session: { access_token: 'synthetic-session', user: { id: 'synthetic-user' } }, homesteadId: original.homestead, role: 'steward', homesteadIdentity: { name: 'Synthetic Test Homestead' }, premium: { plan_key: 'premium', status: 'active', ends_at: null } };
     window.REGULA_RUSTICA_CLOUD_CONTEXT = context; window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context', { detail: context }));
   };
+  // Hold the unrelated zero-work attachment completion before connection can start it.
+  // Its finalizer otherwise starts a new valid background run after the manual failure.
+  await page.evaluate(async () => {
+    const { SyncEngine } = await import('/sync/engine.mjs?v=sync-running-recovery-v1');
+    const sync = SyncEngine.prototype.sync;
+    window.supportStartupFixture = { automaticStarted: 0, automaticSettled: 0 };
+    // Observe the real scheduled foreground run, including its final reconciliation.
+    SyncEngine.prototype.sync = function (options) {
+      const automatic = options?.retryBlocked === false;
+      if (automatic) window.supportStartupFixture.automaticStarted++;
+      return sync.call(this, options).then(result => {
+        if (automatic) window.supportStartupFixture.automaticSettled++;
+        return result;
+      }, error => {
+        if (automatic) window.supportStartupFixture.automaticSettled++;
+        throw error;
+      });
+    };
+    const syncAttachments = window.RegulaRustica.syncLocalAttachments;
+    window.supportAttachmentFixture = { result: null };
+    window.RegulaRustica.syncLocalAttachments = async (...args) => {
+      window.supportAttachmentFixture.result = await syncAttachments(...args);
+      return new Promise(() => {}); // This document is discarded after the failed-manual phase.
+    };
+  });
   await page.evaluate(connectFixture, original);
   await page.locator('button[data-view=settings]:visible').click(); await page.locator('[data-settings-category=cloud]').click(); await page.locator('[data-account-cloud-open=accountCloudDeviceDetails]').click();
   await page.locator('#syncNow').waitFor({ state: 'visible' }); await page.waitForFunction(() => !document.querySelector('#syncNow').disabled && document.querySelector('#syncConflicts').textContent.includes('23503'));
@@ -83,12 +108,37 @@ try {
   await capture(page,'retained-rejection');
   const copy=async()=>{await page.locator('#syncCopySupport').click();return JSON.parse(await page.evaluate(()=>window.supportFixture.copied));};
   const first=await copy();assert.equal(first.yieldChanges[0].taskLinkCheck,'PROVEN_CANONICAL_TASK_CHANGE');
+  // Connection scheduling may still be in flight when controls first appear enabled.
+  // Do not arm the manual fault until the actual automatic run has settled.
+  await page.waitForFunction(() => window.supportStartupFixture.automaticStarted > 0
+    && window.supportStartupFixture.automaticSettled === window.supportStartupFixture.automaticStarted
+    && !document.querySelector('#syncNow').disabled);
+  const idle = await copy();
+  assert.equal(idle.activity.actionInProgress,false); assert.equal(idle.activity.engineRunning,false);
+  assert.equal(idle.yieldChanges[0].attempts,1); assert.equal(await page.evaluate(()=>window.yieldFixture.calls.length),0);
   const before=await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1'));
-  await page.evaluate(()=>{const originalRead=window.RegulaRusticaLocal.read.bind(window.RegulaRusticaLocal);let fail=true;window.RegulaRusticaLocal.read=()=>{if(fail&&!new Error().stack.includes('currentSupportReport')){fail=false;throw Object.assign(new Error('PRIVATE synthetic working-copy failure'),{code:'DEVICE_STORAGE_READ'});}return originalRead();};});
+  await page.waitForFunction(() => window.supportAttachmentFixture.result !== null);
+  assert.deepEqual(await page.evaluate(() => window.supportAttachmentFixture.result), { synced: 0, failed: 0 });
+  const durableBeforeFailure = await page.evaluate(async () => (await window.RegulaRusticaStorage.backend.readAll()).get('regulaRusticaSyncV1'));
+  await page.evaluate(async () => {
+    const { SyncEngine } = await import('/sync/engine.mjs?v=sync-running-recovery-v1');
+    const reconcile = SyncEngine.prototype.reconcileUntrackedLocalChanges;
+    let fail = true;
+    // Fail the real engine's startup read; support/UI reads stay portable across browsers.
+    SyncEngine.prototype.reconcileUntrackedLocalChanges = function (...args) {
+      const read = this.readLocal;
+      this.readLocal = () => { if (fail) { fail = false; throw Object.assign(new Error('PRIVATE synthetic working-copy failure'), { code: 'DEVICE_STORAGE_READ' }); } return read(); };
+      try { return reconcile.apply(this, args); } finally { this.readLocal = read; }
+    };
+  });
   await page.locator('#syncNow').click();await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled&&document.querySelector('#syncLatestAttempt').textContent.includes('working copy'));
   assert.match(await page.locator('#syncConflicts').textContent(),/23503/);assert.doesNotMatch(await page.locator('#syncLatestAttempt').textContent(),/PRIVATE/);
   const failed=await copy();assert.equal(failed.lastManualAttempt.outcome,'failed');assert.equal(failed.lastManualAttempt.errorCode,'DEVICE_STORAGE_READ');assert.equal(failed.yieldChanges[0].attempts,1);assert.equal(await page.evaluate(()=>window.yieldFixture.calls.length),0);
-  assert.equal(failed.activity.engineRunning,false); assert.equal(await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1')),before);
+  assert.equal(failed.activity.engineRunning,false); assert.equal(failed.activity.actionInProgress,false);
+  assert.equal(await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1')),before);
+  assert.equal(await page.evaluate(async () => (await window.RegulaRusticaStorage.backend.readAll()).get('regulaRusticaSyncV1')),durableBeforeFailure);
+  const preserved = JSON.parse(before).outbox[0], durablePreserved = JSON.parse(durableBeforeFailure).outbox[0];
+  assert.equal(durablePreserved.idempotencyKey,preserved.idempotencyKey); assert.deepEqual(durablePreserved.payload,preserved.payload);
   await capture(page,'latest-failure');
   // A failed idle attempt must disappear visibly on connection change, before Copy/toggle refreshes anything.
   const failedReset=await page.evaluate(()=>{const next={...window.REGULA_RUSTICA_CLOUD_CONTEXT,homesteadId:crypto.randomUUID()};window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context',{detail:next}));return {hidden:document.querySelector('#syncLatestAttempt').hidden,text:document.querySelector('#syncLatestAttempt').textContent,summary:document.querySelector('#syncSupportSummary').textContent,status:document.querySelector('#syncStatus').textContent};});
