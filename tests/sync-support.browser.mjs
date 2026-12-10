@@ -76,7 +76,22 @@ try {
   };
   // Hold the unrelated zero-work attachment completion before connection can start it.
   // Its finalizer otherwise starts a new valid background run after the manual failure.
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const { SyncEngine } = await import('/sync/engine.mjs?v=sync-running-recovery-v1');
+    const sync = SyncEngine.prototype.sync;
+    window.supportStartupFixture = { automaticStarted: 0, automaticSettled: 0 };
+    // Observe the real scheduled foreground run, including its final reconciliation.
+    SyncEngine.prototype.sync = function (options) {
+      const automatic = options?.retryBlocked === false;
+      if (automatic) window.supportStartupFixture.automaticStarted++;
+      return sync.call(this, options).then(result => {
+        if (automatic) window.supportStartupFixture.automaticSettled++;
+        return result;
+      }, error => {
+        if (automatic) window.supportStartupFixture.automaticSettled++;
+        throw error;
+      });
+    };
     const syncAttachments = window.RegulaRustica.syncLocalAttachments;
     window.supportAttachmentFixture = { result: null };
     window.RegulaRustica.syncLocalAttachments = async (...args) => {
@@ -93,6 +108,14 @@ try {
   await capture(page,'retained-rejection');
   const copy=async()=>{await page.locator('#syncCopySupport').click();return JSON.parse(await page.evaluate(()=>window.supportFixture.copied));};
   const first=await copy();assert.equal(first.yieldChanges[0].taskLinkCheck,'PROVEN_CANONICAL_TASK_CHANGE');
+  // Connection scheduling may still be in flight when controls first appear enabled.
+  // Do not arm the manual fault until the actual automatic run has settled.
+  await page.waitForFunction(() => window.supportStartupFixture.automaticStarted > 0
+    && window.supportStartupFixture.automaticSettled === window.supportStartupFixture.automaticStarted
+    && !document.querySelector('#syncNow').disabled);
+  const idle = await copy();
+  assert.equal(idle.activity.actionInProgress,false); assert.equal(idle.activity.engineRunning,false);
+  assert.equal(idle.yieldChanges[0].attempts,1); assert.equal(await page.evaluate(()=>window.yieldFixture.calls.length),0);
   const before=await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1'));
   await page.waitForFunction(() => window.supportAttachmentFixture.result !== null);
   assert.deepEqual(await page.evaluate(() => window.supportAttachmentFixture.result), { synced: 0, failed: 0 });
