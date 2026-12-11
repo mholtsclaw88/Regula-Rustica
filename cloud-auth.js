@@ -54,6 +54,10 @@ async function initializeCloud() {
   let invitationJoinReady = false;
   let invitationJoinMember = false;
   let invitationJoinHomesteadId = null;
+  let signOutInProgress = false;
+  let signOutDecision = null;
+  let signOutAttempt = null;
+  const signOutDialog = document.querySelector('#cloudSignOutWarning');
   const invitationTokenInput = document.querySelector('#cloudInvitationToken');
   const reviewStatus = document.querySelector('#cloudInvitationReviewStatus');
 
@@ -425,10 +429,155 @@ async function initializeCloud() {
       redirectTo: `${location.origin}${location.pathname}`
     }), 'If that account exists, a password-reset email has been sent.'));
 
-  document.querySelector('#cloudSignOut').addEventListener('click', () => run(async () => {
-    await window.RegulaRusticaChorePushDisable?.();
-    await client.auth.signOut();
-  }));
+  function settleSignOut(confirmed, reason = 'user') {
+    if (!signOutDecision) return;
+    const resolve = signOutDecision;
+    signOutDecision = null;
+    if (signOutDialog.open) signOutDialog.close();
+    resolve({ confirmed, reason });
+  }
+  document.querySelector('#cloudSignOutCancel').addEventListener('click', () => settleSignOut(false));
+  document.querySelector('#cloudSignOutConfirm').addEventListener('click', () => {
+    if (signOutDialog.open) settleSignOut(true);
+  });
+  signOutDialog.addEventListener('cancel', event => { event.preventDefault(); settleSignOut(false); });
+  signOutDialog.addEventListener('close', () => { if (!signOutDialog.open) settleSignOut(false); });
+
+  function pendingSignOutWork(homesteadId) {
+    try { return window.RegulaRusticaSync?.getPendingWork?.(homesteadId) || { hasPending: true, unknown: true }; }
+    catch { return { hasPending: true, unknown: true }; }
+  }
+  function confirmSignOut(snapshot) {
+    const list = document.querySelector('#cloudSignOutPendingList');
+    list.replaceChildren();
+    const items = [
+      snapshot.queued && `${snapshot.queued} change${snapshot.queued === 1 ? '' : 's'} waiting to sync${snapshot.blocked ? ` (${snapshot.blocked} need attention)` : ''}`,
+      snapshot.conflicts && `${snapshot.conflicts} conflict${snapshot.conflicts === 1 ? '' : 's'} waiting for review`,
+      snapshot.attachments && `${snapshot.attachments} file${snapshot.attachments === 1 ? '' : 's'} not yet shared`,
+      snapshot.identity && 'Saved local Homestead identity not yet confirmed shared',
+      snapshot.localEntries && `${snapshot.localEntries} local entr${snapshot.localEntries === 1 ? 'y' : 'ies'} not yet shared`,
+      snapshot.otherHomestead && 'Other Homestead work also remains on this device',
+      snapshot.unknown && 'The current sharing state could not be checked'
+    ].filter(Boolean);
+    for (const text of items) { const item = document.createElement('li'); item.textContent = text; list.append(item); }
+    document.querySelector('#cloudSignOutWarningText').textContent = snapshot.otherHomestead
+      ? 'Your saved work stays on this device. Sign back into the Homestead that owns these changes to continue syncing. Signing out does not clear this device.'
+      : 'Your saved work stays on this device. Sync stops until you sign back in to the same Homestead. Signing out does not clear this device.';
+    document.querySelector('#cloudSignOutUnsaved').classList.toggle('hidden', !snapshot.uncommitted);
+    const decision = new Promise(resolve => { signOutDecision = resolve; });
+    signOutDialog.showModal();
+    document.querySelector('#cloudSignOutCancel').focus();
+    return decision;
+  }
+  const currentSignOutContext = target => target.refresh === accountRefresh
+    && sameInvitationSession(target.session, window.REGULA_RUSTICA_CLOUD_CONTEXT?.session)
+    && target.homesteadId === window.REGULA_RUSTICA_CLOUD_CONTEXT?.homesteadId;
+
+  async function freshSignOutSession(target) {
+    const result = await client.auth.getSession();
+    if (result.error) throw result.error;
+    if (!currentSignOutContext(target) || !sameInvitationSession(target.session, result.data.session)) {
+      throw new Error('Account access changed. Review the current account before signing out.');
+    }
+    return result.data.session;
+  }
+
+  document.querySelector('#cloudSignOut').addEventListener('click', async () => {
+    if (signOutInProgress || busy) return;
+    const context = window.REGULA_RUSTICA_CLOUD_CONTEXT;
+    if (!context?.session) return;
+    const target = { session: snapshotInvitationSession(context.session), homesteadId: context.homesteadId, refresh: accountRefresh };
+    signOutInProgress = true;
+    document.querySelector('#cloudSignOut').disabled = true;
+    let canceled = false;
+    try {
+      await freshSignOutSession(target);
+      let acceptedSnapshot = null;
+      const snapshot = pendingSignOutWork(target.homesteadId);
+      if (snapshot.hasPending) {
+        const decision = await confirmSignOut(snapshot);
+        if (!decision.confirmed) { canceled = decision.reason === 'user'; return; }
+        acceptedSnapshot = JSON.stringify(snapshot);
+      }
+      await freshSignOutSession(target);
+      setBusy(true);
+      // Read-only preparation precedes the final Cancel boundary. Cleanup only
+      // starts once the user has committed to signing out with known pending work.
+      async function reminderPhase(action) {
+        let phaseCurrent = true;
+        let timer;
+        const isCurrent = async () => {
+          if (!phaseCurrent || !currentSignOutContext(target)) return false;
+          const session = await client.auth.getSession();
+          return phaseCurrent && !session.error && currentSignOutContext(target) && sameInvitationSession(target.session, session.data.session);
+        };
+        try {
+          return await Promise.race([
+            action(isCurrent),
+            new Promise(resolve => { timer = setTimeout(resolve, 5000); })
+          ]);
+        } catch (error) { console.warn('Reminder cleanup could not finish before sign-out.', error); }
+        finally { phaseCurrent = false; clearTimeout(timer); }
+      }
+      const commitReminders = await reminderPhase(isCurrent => window.RegulaRusticaChorePushPrepare?.({ isCurrent }));
+      await freshSignOutSession(target);
+      let latest = pendingSignOutWork(target.homesteadId);
+      while (latest.hasPending && JSON.stringify(latest) !== acceptedSnapshot) {
+        setBusy(false);
+        const decision = await confirmSignOut(latest);
+        if (!decision.confirmed) { canceled = decision.reason === 'user'; return; }
+        acceptedSnapshot = JSON.stringify(latest);
+        await freshSignOutSession(target);
+        setBusy(true);
+        latest = pendingSignOutWork(target.homesteadId);
+      }
+      // Intent is now committed: work arriving during cleanup remains on this
+      // device, and no new cancellable warning follows irreversible side effects.
+      await reminderPhase(isCurrent => commitReminders?.({ isCurrent }));
+      await freshSignOutSession(target);
+      signOutAttempt = { target, signedOut: false, superseded: false };
+      let result;
+      // The pinned SDK revokes before removing local session state; even a
+      // returned or thrown error can follow removal. Always inspect afterwards.
+      try { result = await client.auth.signOut({ scope: 'local' }); }
+      catch (error) { result = { error }; }
+      const after = await client.auth.getSession();
+      if (signOutAttempt.superseded) return;
+      if (after.error) throw new Error('Sign-out status could not be checked. Review your account before trying again.');
+      if (after.data.session) {
+        if (sameInvitationSession(target.session, after.data.session) && currentSignOutContext(target)) {
+          throw result.error || new Error('Sign-out could not be confirmed. Try again.');
+        }
+        return;
+      }
+      const current = window.REGULA_RUSTICA_CLOUD_CONTEXT;
+      if (current?.session && !sameInvitationSession(current.session, target.session)) return;
+      const completion = accountRefresh + 1;
+      await refreshAccount(null, 'SIGNED_OUT');
+      if (completion === accountRefresh && !window.REGULA_RUSTICA_CLOUD_CONTEXT?.session) {
+        showStatus(result.error
+          ? 'Signed out on this device. Saved work remains here. The server could not confirm sign-out; reconnect to review your account.'
+          : 'Signed out on this device. Your saved work remains here.', Boolean(result.error));
+      }
+    } catch (error) {
+      if (signOutAttempt?.signedOut && !signOutAttempt.superseded
+        && (!window.REGULA_RUSTICA_CLOUD_CONTEXT?.session || sameInvitationSession(target.session, window.REGULA_RUSTICA_CLOUD_CONTEXT.session))) {
+        const completion = accountRefresh + 1;
+        await refreshAccount(null, 'SIGNED_OUT');
+        if (completion === accountRefresh && !window.REGULA_RUSTICA_CLOUD_CONTEXT?.session) {
+          showStatus('Signed out on this device. Saved work remains here. Account status could not be checked; reconnect to review your account.', true);
+        }
+      } else if (currentSignOutContext(target)) showStatus(`Could not sign out. ${error.message || 'Try again.'}`, true);
+    } finally {
+      signOutInProgress = false;
+      signOutAttempt = null;
+      setBusy(false);
+      if (canceled && currentSignOutContext(target)) {
+        showStatus('Sign-out canceled. You are still signed in.');
+        document.querySelector('#cloudSignOut').focus();
+      }
+    }
+  });
 
   document.querySelector('#cloudCreateHomestead').addEventListener('click', () => run(async () => {
     return createHomestead(document.querySelector('#cloudHomesteadName').value.trim());
@@ -602,6 +751,11 @@ async function initializeCloud() {
   });
 
   client.auth.onAuthStateChange((event, session) => {
+    if (signOutAttempt) {
+      if (session && (signOutAttempt.signedOut || !sameInvitationSession(signOutAttempt.target.session, session))) signOutAttempt.superseded = true;
+      if (event === 'SIGNED_OUT' && !session) signOutAttempt.signedOut = true;
+    }
+    settleSignOut(false, 'account-changed');
     const eventRefresh = ++accountRefresh;
     invitationJoinReady = false;
     invitationAccess = null;

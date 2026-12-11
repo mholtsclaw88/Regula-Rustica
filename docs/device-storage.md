@@ -102,3 +102,14 @@ after reading its local bytes. Existing backend authorization remains authoritat
 Sync support details in the device dialog are generated only from an explicit metadata allowlist: loaded runtime build, current connection/setup/activity flags, manual-attempt outcome, waiting counts, fixed error codes/dates and read-only Task-link checks. Copy is deliberate; clipboard denial exposes a selectable local text box. No report is sent automatically. It excludes IDs, credentials and Farm Book content. The visible recent-attempt alert distinguishes a newer overall failure from an older rejected item; a completed check with waiting work is never described as fully synced. These diagnostics do not change queued work or broaden Task-link repair. A failed attempt and its busy engine flag can persist until reopening when a pre-existing synchronous-start running-promise latch is encountered; recovery behavior is separate work.
 
 Cloud actions now require an active cloud engine and a compatible device Homestead binding; an absent binding remains valid for first setup. A protected mismatch keeps its specific warning and disables cloud controls without recording a manual attempt. Attachment follow-up captures the connection generation and engine at start: a late completion releases its local busy marker but cannot start a new record sync under a changed connection. This guard does not cancel requests already in flight, repair the separate synchronous-start running-promise latch, or explain the phone's observed Task-link rejection. Queued work is not rebound, reset or rewritten by this guard.
+
+Sign out warns about pending, blocked, conflicted, attachment, saved identity and
+unconfirmed local work before ending this device's session. Cancel and Escape
+preserve the session and reminder enrollment. Saved Farm Book data, queued
+operations, mappings, backups and attachment bytes remain on this device; sign
+back in to the same Homestead with Premium to resume sharing. Signing out does
+not erase or encrypt this device. Unfinished saves must be retried or exported.
+Reminder preparation is read-only; no Cancel choice follows committed cleanup.
+Authentication errors are checked against the resulting local session, with
+retry or reconnect guidance. SDK scope local targets only this device's session;
+it does not establish immediate offline completion or local-removal-first order.

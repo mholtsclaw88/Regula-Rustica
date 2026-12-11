@@ -28,9 +28,9 @@ function bytes(base64url) {
   return Uint8Array.from(atob(padded), character => character.charCodeAt(0));
 }
 async function registration() { return navigator.serviceWorker.ready; }
-async function ownRow(client) {
+async function ownRow(client, existingDeviceId = deviceId()) {
   const { data, error } = await client.from('chore_push_subscriptions')
-    .select('id,endpoint,enabled').eq('device_id', deviceId()).maybeSingle();
+    .select('id,endpoint,enabled').eq('device_id', existingDeviceId).maybeSingle();
   if (error) throw error;
   return data;
 }
@@ -43,22 +43,37 @@ async function disable(client) {
   const existing = await (await registration()).pushManager.getSubscription();
   if (existing) await existing.unsubscribe();
 }
-window.RegulaRusticaChorePushDisable = async () => {
+// Preparation is read-only so a later Cancel cannot disable reminders.
+window.RegulaRusticaChorePushPrepare = async ({ isCurrent = () => true } = {}) => {
   if (!supported() || !context()?.session || !localStorage.getItem(deviceKey)) return;
+  if (!await isCurrent()) return;
+  const client = context().client;
+  const existingDeviceId = localStorage.getItem(deviceKey);
   const worker = await navigator.serviceWorker.getRegistration();
+  if (!await isCurrent()) return;
   const subscription = await worker?.pushManager.getSubscription();
-  await subscription?.unsubscribe();
-  try {
-    const row = await ownRow(context().client);
-    if (row) {
-      const { error } = await context().client.from('chore_push_subscriptions').delete().eq('id', row.id);
+  if (!await isCurrent()) return;
+  let row;
+  try { row = await ownRow(client, existingDeviceId); }
+  catch (error) { console.warn('Could not check reminder enrollment during sign-out.', error); }
+  if (!await isCurrent()) return;
+  return async ({ isCurrent: mayCommit = isCurrent } = {}) => {
+    if (!await mayCommit()) return;
+    await subscription?.unsubscribe();
+    if (!row || !await mayCommit()) return;
+    try {
+      const { error } = await client.from('chore_push_subscriptions').delete().eq('id', row.id);
       if (error) throw error;
+    } catch (error) {
+      // Offline sign-out remains possible; stale endpoints are disabled by the sender.
+      console.warn('Could not remove reminder enrollment during sign-out.', error);
     }
-  } catch (error) {
-    // Signing out must remain possible offline. A stale endpoint is disabled
-    // on the sender's first 404/410 response.
-    console.warn('Could not remove reminder enrollment during sign-out.', error);
-  }
+  };
+};
+// Keep the existing direct disable API for callers that have already committed.
+window.RegulaRusticaChorePushDisable = async (options = {}) => {
+  const commit = await window.RegulaRusticaChorePushPrepare(options);
+  await commit?.(options);
 };
 async function refresh() {
   if (busy) return;
