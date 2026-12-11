@@ -33,6 +33,44 @@ jobs:
         run: psql -X -h 127.0.0.1 -U postgres -d chore_claim_test -f tests/chore-push-claim.postgres.sql
         env:
           PGPASSWORD: synthetic-ci-only
+  invitation-preview-sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_PASSWORD: synthetic-invitation-ci-only
+          POSTGRES_DB: rr_invitation_preview_fixture_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install and verify PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+          command -v psql
+          psql --version
+      - name: Verify actual invitation migration through native fixture and driver
+        run: npm run test:database
+        env:
+          REGULA_TEST_PSQL: /usr/bin/psql
+          REGULA_TEST_DATABASE_HOST: 127.0.0.1
+          REGULA_TEST_DATABASE_PORT: '5432'
+          REGULA_TEST_DATABASE_USER: postgres
+          REGULA_TEST_DATABASE_NAME: rr_invitation_preview_fixture_ci
+          REGULA_TEST_DATABASE_PASSWORD: synthetic-invitation-ci-only
   tests:
     # Playwright 1.58.2 does not install on the current ubuntu-latest (26.04).
     runs-on: ubuntu-24.04

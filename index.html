@@ -21,7 +21,7 @@
   <script src="records-relationships.js?v=data-entry-forms-v2" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=invitation-prerequisite-release-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=invitation-preview-release-v1" type="module"></script>
 </head>
 <body>
   <section class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -635,8 +635,20 @@
               <p class="muted">Create a Homestead or accept a private invitation. An account may belong to one active Homestead.</p>
               <label>Homestead name<input id="cloudHomesteadName" maxlength="120"></label>
               <button class="btn primary" id="cloudCreateHomestead" type="button">Create Homestead</button>
-              <label>Invitation token<input id="cloudInvitationToken" autocomplete="off"></label>
-              <button class="btn secondary" id="cloudAcceptInvitation" type="button">Accept invitation</button>
+              <label>Invitation token<input id="cloudInvitationToken" autocomplete="off" style="min-height:44px"></label>
+              <button class="btn secondary" id="cloudReviewInvitation" type="button" style="min-height:44px" disabled>Review invitation</button>
+              <p id="cloudInvitationReviewStatus" class="muted" role="status"></p>
+              <section id="cloudInvitationPreview" class="invitation-result hidden" aria-labelledby="cloudInvitationPreviewTitle">
+                <h3 id="cloudInvitationPreviewTitle">Review invitation</h3>
+                <p>Homestead: <strong id="cloudInvitationHomestead" style="overflow-wrap:anywhere"></strong></p>
+                <p>Role: <strong id="cloudInvitationProposedRole"></strong></p>
+                <p id="cloudInvitationProposedRoleDetail" class="muted"></p>
+                <p>Accept only if you intend to join this Homestead with this role.</p>
+                <div class="quick">
+                  <button class="btn secondary" id="cloudCancelInvitationReview" type="button" style="min-height:44px">Cancel</button>
+                  <button class="btn primary" id="cloudAcceptInvitation" type="button" style="min-height:44px" disabled>Accept invitation</button>
+                </div>
+              </section>
             </div>
           </div>
           <form id="cloudPasswordForm" class="form-grid hidden">
