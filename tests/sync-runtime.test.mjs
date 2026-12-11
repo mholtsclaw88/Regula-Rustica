@@ -14,7 +14,7 @@ const source = (await readFile(new URL('../sync/runtime.mjs', import.meta.url), 
 test('current bootstrap and invitation assets bypass old caches while recovery modules retain their release URLs', async () => {
   const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
   const [html, bootstrap, runtime, worker] = await Promise.all(['index.html', 'app-bootstrap.mjs', 'sync/runtime.mjs', 'service-worker.js'].map(read));
-  const bootstrapVersion = 'invitation-prerequisite-release-v1', recoveryVersion = 'sync-running-recovery-v1';
+  const bootstrapVersion = 'invitation-preview-release-v1', recoveryVersion = 'sync-running-recovery-v1';
   assert.ok(html.includes('app-bootstrap.mjs?v=' + bootstrapVersion));
   assert.ok(bootstrap.includes('cloud-auth.js?v=' + bootstrapVersion));
   assert.ok(worker.includes('regula-rustica-notifications-v1-' + bootstrapVersion));

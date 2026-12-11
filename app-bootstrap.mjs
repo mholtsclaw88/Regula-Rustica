@@ -72,7 +72,7 @@ try {
   await loadScript('ui-refinements.js?v=cyril-record-matching-v1');
   // Register sync listeners before authentication can publish a cloud context.
   await import('./sync/runtime.mjs?v=sync-running-recovery-v1');
-  await import('./cloud-auth.js?v=invitation-prerequisite-release-v1');
+  await import('./cloud-auth.js?v=invitation-preview-release-v1');
   await import('./chore-push-client.mjs?v=notifications-v1');
   await Promise.all([
     import('./cellarer-assisted-entry.mjs?v=cyril-dialog-copy-v1'),

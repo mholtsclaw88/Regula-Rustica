@@ -47,6 +47,46 @@ async function initializeCloud() {
   let accountRefresh = 0;
   let busy = false;
   let invitationCreateInProgress = false;
+  let invitationReview = null;
+  let invitationReviewVersion = 0;
+  let invitationJoinBusy = false;
+  let invitationJoinSession = null;
+  let invitationJoinReady = false;
+  let invitationJoinMember = false;
+  let invitationJoinHomesteadId = null;
+  const invitationTokenInput = document.querySelector('#cloudInvitationToken');
+  const reviewStatus = document.querySelector('#cloudInvitationReviewStatus');
+
+  function renderInvitationReviewControls() {
+    const unavailable = busy || invitationJoinBusy || !invitationJoinReady || !invitationJoinSession?.user || invitationJoinMember;
+    document.querySelector('#cloudReviewInvitation').disabled = unavailable || !invitationTokenInput.value.trim();
+    document.querySelector('#cloudAcceptInvitation').disabled = unavailable || !invitationReview || invitationReview.token !== invitationTokenInput.value.trim();
+    document.querySelector('#cloudCancelInvitationReview').disabled = busy || invitationJoinBusy;
+  }
+
+  function resetInvitationReview(message = '') {
+    invitationReview = null;
+    invitationReviewVersion++;
+    document.querySelector('#cloudInvitationPreview').classList.add('hidden');
+    for (const id of ['cloudInvitationHomestead', 'cloudInvitationProposedRole', 'cloudInvitationProposedRoleDetail']) document.getElementById(id).textContent = '';
+    reviewStatus.textContent = message;
+    renderInvitationReviewControls();
+  }
+
+  function snapshotInvitationSession(session) {
+    return session ? { access_token: session.access_token, user: session.user ? { id: session.user.id, email: session.user.email } : null } : null;
+  }
+
+  function sameInvitationSession(left, right) {
+    return Boolean(left?.user?.id && left.user.id === right?.user?.id
+      && left.user.email === right.user.email && left.access_token === right.access_token);
+  }
+
+  function invitationReviewCurrent(review, session) {
+    return review.version === invitationReviewVersion && review.token === invitationTokenInput.value.trim()
+      && invitationJoinReady && !invitationJoinMember
+      && sameInvitationSession(review.session, invitationJoinSession) && sameInvitationSession(review.session, session);
+  }
 
   function invitationAllowed() {
     return Boolean(invitationAccess?.canManage && !invitationAccess.error
@@ -73,6 +113,7 @@ async function initializeCloud() {
     document.querySelectorAll('.cloud-card button, .cloud-card input, .cloud-card select, .premium-card button, .premium-card input')
       .forEach(element => { element.disabled = value; });
     renderInvitationPrerequisite();
+    renderInvitationReviewControls();
   };
 
   const formatDate = value => new Intl.DateTimeFormat(undefined, {
@@ -159,90 +200,114 @@ async function initializeCloud() {
     }
   }
 
-  async function refreshInvitations() {
+  async function refreshInvitations(expected = { refresh: accountRefresh, session: invitationJoinSession, homesteadId: invitationJoinHomesteadId }) {
     const result = await client.rpc('list_invitations');
+    if (expected.refresh !== accountRefresh || !invitationJoinReady
+      || !sameInvitationSession(expected.session, invitationJoinSession)
+      || expected.homesteadId !== invitationJoinHomesteadId) return false;
     if (result.error) throw result.error;
     renderInvitations(result.data);
+    return true;
   }
 
   async function refreshAccount(session, event = '') {
     const refresh = ++accountRefresh;
-    invitationAccess = null;
-    renderInvitationPrerequisite();
-    const user = session?.user;
-    authForm.classList.toggle('hidden', Boolean(user));
-    signedIn.classList.toggle('hidden', !user);
-    passwordForm.classList.toggle('hidden', event !== 'PASSWORD_RECOVERY');
-    if (event === 'PASSWORD_RECOVERY' || invitationToken) {
-      const cloudPanel = document.querySelector('#settingCloud');
-      if (cloudPanel?.classList.contains('hidden')) cloudPanel.dataset.pendingAccountCloud = 'true';
-      else document.querySelector('[data-account-cloud-open="accountCloudAccountDetails"]')?.click();
-    }
-
-    if (!user) {
+    session = session ? { ...session, user: session.user ? { ...session.user } : null } : null;
+    try {
+      invitationJoinSession = snapshotInvitationSession(session);
+      invitationJoinReady = false;
+      invitationJoinHomesteadId = null;
+      resetInvitationReview();
+      invitationAccess = null;
+      invitationList.replaceChildren();
       clearInvitationResult();
-      membership.classList.add('hidden');
-      onboarding.classList.add('hidden');
-      memberManagement.classList.add('hidden');
-      renderPremium(null, false, false);
-      showStatus(invitationToken
-        ? 'Private invitation detected. Sign in or create an account to review and accept it.'
-        : 'Cloud access is ready. Sign in or create an account.');
-      window.REGULA_RUSTICA_CLOUD_CONTEXT = { client, session: null, homesteadId: null, role: null, canManageHomestead: false, homesteadIdentity: null, premium: null };
+      renderInvitationPrerequisite();
+      const user = session?.user;
+      authForm.classList.toggle('hidden', Boolean(user));
+      signedIn.classList.toggle('hidden', !user);
+      passwordForm.classList.toggle('hidden', event !== 'PASSWORD_RECOVERY');
+      if (event === 'PASSWORD_RECOVERY' || invitationToken) {
+        const cloudPanel = document.querySelector('#settingCloud');
+        if (cloudPanel?.classList.contains('hidden')) cloudPanel.dataset.pendingAccountCloud = 'true';
+        else document.querySelector('[data-account-cloud-open="accountCloudAccountDetails"]')?.click();
+      }
+
+      if (!user) {
+        invitationJoinMember = false;
+        invitationJoinReady = true;
+        renderInvitationReviewControls();
+        clearInvitationResult();
+        membership.classList.add('hidden');
+        onboarding.classList.add('hidden');
+        memberManagement.classList.add('hidden');
+        renderPremium(null, false, false);
+        showStatus(invitationToken
+          ? 'Private invitation detected. Sign in or create an account to review and accept it.'
+          : 'Cloud access is ready. Sign in or create an account.');
+        window.REGULA_RUSTICA_CLOUD_CONTEXT = { client, session: null, homesteadId: null, role: null, canManageHomestead: false, homesteadIdentity: null, premium: null };
+        window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context', { detail: window.REGULA_RUSTICA_CLOUD_CONTEXT }));
+        return;
+      }
+
+      document.querySelector('#cloudUserEmail').textContent = user.email || 'Signed in';
+      const [
+        { data: homesteadId, error: homesteadError },
+        { data: role, error: roleError },
+        { data: canManageMembers, error: capabilityError },
+        { data: canManageHomestead, error: homesteadCapabilityError }
+      ] = await Promise.all([
+        client.rpc('current_homestead_id'),
+        client.rpc('current_member_role'),
+        client.rpc('has_capability', { capability: 'manage_members' }),
+        client.rpc('has_capability', { capability: 'manage_homestead' })
+      ]);
+      if (homesteadError || roleError || capabilityError || homesteadCapabilityError) throw homesteadError || roleError || capabilityError || homesteadCapabilityError;
+
+      const hasMembership = Boolean(homesteadId);
+      let homesteadIdentity = null;
+      if (hasMembership) {
+        const result = await client.from('homesteads').select('name,motto,location,logo_storage_path,logo_crop').eq('id', homesteadId).single();
+        if (result.error) throw result.error;
+        homesteadIdentity = result.data;
+      }
+      const premiumResult = await loadPremiumEntitlement(hasMembership);
+      if (refresh !== accountRefresh) return;
+      const mayManageMembers = hasMembership && Boolean(canManageMembers);
+      invitationJoinMember = hasMembership;
+      invitationJoinHomesteadId = homesteadId;
+      invitationJoinReady = true;
+      renderInvitationReviewControls();
+      invitationAccess = { homesteadId, userId: user.id, canManage: mayManageMembers && role === 'steward', premium: premiumResult.entitlement, error: premiumResult.error };
+      renderInvitationPrerequisite();
+      membership.classList.toggle('hidden', !hasMembership);
+      onboarding.classList.toggle('hidden', hasMembership);
+      memberManagement.classList.toggle('hidden', !mayManageMembers);
+      if (!mayManageMembers) clearInvitationResult();
+      document.querySelector('#cloudRole').textContent = role || '';
+      renderPremium(premiumResult.entitlement, hasMembership, Boolean(canManageHomestead), premiumResult.error);
+      showStatus(hasMembership
+        ? premiumCloudEntitled(premiumResult.entitlement)
+          ? 'Account connected. Premium Cloud Sync is available below.'
+          : 'Account connected. Cloud Sync is paused until this Homestead has Premium; local work remains available.'
+        : invitationToken
+          ? 'Invitation ready. Review it below and accept when you are ready.'
+          : 'Account ready. Choose how this account joins a Homestead.');
+      if (mayManageMembers && !await refreshInvitations()) return;
+      if (refresh !== accountRefresh) return;
+      window.REGULA_RUSTICA_CLOUD_CONTEXT = {
+        client,
+        session,
+        homesteadId,
+        role,
+        canManageHomestead: Boolean(canManageHomestead),
+        homesteadIdentity,
+        premium: premiumResult.entitlement
+      };
       window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context', { detail: window.REGULA_RUSTICA_CLOUD_CONTEXT }));
-      return;
+    } catch (error) {
+      if (refresh !== accountRefresh) return;
+      throw error;
     }
-
-    document.querySelector('#cloudUserEmail').textContent = user.email || 'Signed in';
-    const [
-      { data: homesteadId, error: homesteadError },
-      { data: role, error: roleError },
-      { data: canManageMembers, error: capabilityError },
-      { data: canManageHomestead, error: homesteadCapabilityError }
-    ] = await Promise.all([
-      client.rpc('current_homestead_id'),
-      client.rpc('current_member_role'),
-      client.rpc('has_capability', { capability: 'manage_members' }),
-      client.rpc('has_capability', { capability: 'manage_homestead' })
-    ]);
-    if (homesteadError || roleError || capabilityError || homesteadCapabilityError) throw homesteadError || roleError || capabilityError || homesteadCapabilityError;
-
-    const hasMembership = Boolean(homesteadId);
-    let homesteadIdentity = null;
-    if (hasMembership) {
-      const result = await client.from('homesteads').select('name,motto,location,logo_storage_path,logo_crop').eq('id', homesteadId).single();
-      if (result.error) throw result.error;
-      homesteadIdentity = result.data;
-    }
-    const premiumResult = await loadPremiumEntitlement(hasMembership);
-    if (refresh !== accountRefresh) return;
-    const mayManageMembers = hasMembership && Boolean(canManageMembers);
-    invitationAccess = { homesteadId, userId: user.id, canManage: mayManageMembers && role === 'steward', premium: premiumResult.entitlement, error: premiumResult.error };
-    renderInvitationPrerequisite();
-    membership.classList.toggle('hidden', !hasMembership);
-    onboarding.classList.toggle('hidden', hasMembership);
-    memberManagement.classList.toggle('hidden', !mayManageMembers);
-    if (!mayManageMembers) clearInvitationResult();
-    document.querySelector('#cloudRole').textContent = role || '';
-    renderPremium(premiumResult.entitlement, hasMembership, Boolean(canManageHomestead), premiumResult.error);
-    showStatus(hasMembership
-      ? premiumCloudEntitled(premiumResult.entitlement)
-        ? 'Account connected. Premium Cloud Sync is available below.'
-        : 'Account connected. Cloud Sync is paused until this Homestead has Premium; local work remains available.'
-      : invitationToken
-        ? 'Invitation ready. Review it below and accept when you are ready.'
-        : 'Account ready. Choose how this account joins a Homestead.');
-    if (mayManageMembers) await refreshInvitations();
-    window.REGULA_RUSTICA_CLOUD_CONTEXT = {
-      client,
-      session,
-      homesteadId,
-      role,
-      canManageHomestead: Boolean(canManageHomestead),
-      homesteadIdentity,
-      premium: premiumResult.entitlement
-    };
-    window.dispatchEvent(new CustomEvent('regula-rustica:cloud-context', { detail: window.REGULA_RUSTICA_CLOUD_CONTEXT }));
   }
 
   async function run(action, successMessage) {
@@ -369,20 +434,117 @@ async function initializeCloud() {
     return createHomestead(document.querySelector('#cloudHomesteadName').value.trim());
   }, 'Homestead created.'));
 
-  document.querySelector('#cloudAcceptInvitation').addEventListener('click', () => run(async () => {
-    const result = await client.rpc('accept_invitation', {
-      invitation_token: document.querySelector('#cloudInvitationToken').value.trim()
-    });
-    if (!result.error) {
+  invitationTokenInput.addEventListener('input', () => resetInvitationReview(invitationReview ? 'Invitation changed. Review it again before accepting.' : ''));
+  document.querySelector('#cloudCancelInvitationReview').addEventListener('click', () => {
+    if (invitationJoinBusy || busy) return;
+    resetInvitationReview('Invitation not accepted. You can edit the token or review it again.');
+    invitationTokenInput.focus();
+  });
+  document.querySelector('#cloudReviewInvitation').addEventListener('click', async () => {
+    if (invitationJoinBusy || busy || !invitationJoinReady || invitationJoinMember || !invitationJoinSession?.user) return;
+    resetInvitationReview();
+    const review = { token: invitationTokenInput.value.trim(), session: snapshotInvitationSession(invitationJoinSession), version: invitationReviewVersion };
+    if (!review.token) { reviewStatus.textContent = 'Enter the private invitation token first.'; return; }
+    invitationJoinBusy = true;
+    setBusy(true);
+    reviewStatus.textContent = 'Reviewing invitation…';
+    try {
+      const before = await client.auth.getSession();
+      if (before.error) throw before.error;
+      if (!invitationReviewCurrent(review, before.data.session)) {
+        if (review.version === invitationReviewVersion) resetInvitationReview('Account access changed. Review the invitation again.');
+        return;
+      }
+      const result = await client.rpc('preview_invitation', { invitation_token: review.token });
+      const after = await client.auth.getSession();
+      if (after.error) throw after.error;
+      if (!invitationReviewCurrent(review, after.data.session)) {
+        if (review.version === invitationReviewVersion) resetInvitationReview('Account access changed. Review the invitation again.');
+        return;
+      }
+      if (result.error) throw result.error;
+      const preview = result.data?.[0];
+      const messages = {
+        unavailable: 'Invitation is unavailable. Check the link and make sure you are signed in with the invited email.',
+        expired: 'This invitation has expired. Ask a Steward for a new link.',
+        revoked: 'This invitation was revoked. Ask a Steward for a new link.',
+        used: 'This invitation has already been used. Ask a Steward if you need access.',
+        already_member: 'This account already belongs to a Homestead. No invitation was accepted.'
+      };
+      if (preview?.status !== 'ready') {
+        resetInvitationReview(messages[preview?.status] || messages.unavailable);
+        return;
+      }
+      if (!Object.hasOwn(INVITATION_ROLES, preview.role) || !preview.homestead_name?.trim()) throw new Error('Invalid preview');
+      invitationReview = review;
+      document.querySelector('#cloudInvitationHomestead').textContent = preview.homestead_name;
+      document.querySelector('#cloudInvitationProposedRole').textContent = preview.role[0].toUpperCase() + preview.role.slice(1);
+      document.querySelector('#cloudInvitationProposedRoleDetail').textContent = INVITATION_ROLES[preview.role];
+      document.querySelector('#cloudInvitationPreview').classList.remove('hidden');
+      reviewStatus.textContent = 'Review the Homestead and role before accepting. Nothing has been joined yet.';
+    } catch {
+      if (review.version === invitationReviewVersion) resetInvitationReview('Invitation could not be reviewed. Check your connection and choose Review invitation to try again.');
+    } finally {
+      invitationJoinBusy = false;
+      setBusy(false);
+    }
+  });
+
+  document.querySelector('#cloudAcceptInvitation').addEventListener('click', async () => {
+    if (invitationJoinBusy || busy) return;
+    const review = invitationReview;
+    if (!review || !invitationReviewCurrent(review, invitationJoinSession)) {
+      resetInvitationReview('Review this invitation before accepting it.');
+      return;
+    }
+    invitationJoinBusy = true;
+    setBusy(true);
+    try {
+      const before = await client.auth.getSession();
+      if (before.error) throw before.error;
+      if (!invitationReviewCurrent(review, before.data.session)) {
+        resetInvitationReview('Account access changed. Review the invitation again.');
+        return;
+      }
+      const result = await client.rpc('accept_invitation', { invitation_token: review.token });
+      const after = await client.auth.getSession();
+      if (after.error) {
+        if (review.version === invitationReviewVersion) resetInvitationReview('Account status could not be checked after this request. Reconnect and check your account before trying again.');
+        return;
+      }
+      if (!invitationReviewCurrent(review, after.data.session)) {
+        if (review.version === invitationReviewVersion) resetInvitationReview('Account access changed. Check your account before trying again.');
+        return;
+      }
+      if (result.error) {
+        resetInvitationReview('Invitation could not be accepted. It may have expired or changed. Review it again, or ask a Steward for a new link.');
+        return;
+      }
       const cleanUrl = new URL(location.href);
       cleanUrl.searchParams.delete('invitation');
       history.replaceState(null, '', cleanUrl);
       invitationToken = '';
-      document.querySelector('#cloudInvitationToken').value = '';
-      await refreshAccount((await client.auth.getSession()).data.session);
+      invitationTokenInput.value = '';
+      resetInvitationReview();
+      const completionRefresh = accountRefresh + 1;
+      try {
+        await refreshAccount(after.data.session);
+      } catch {
+        if (accountRefresh === completionRefresh && sameInvitationSession(after.data.session, invitationJoinSession)) {
+          showStatus('The join request finished, but account details could not be refreshed. Reconnect to check your membership.', true);
+        }
+        return;
+      }
+      if (accountRefresh === completionRefresh && invitationJoinReady && invitationJoinMember
+        && sameInvitationSession(after.data.session, invitationJoinSession)
+        && window.REGULA_RUSTICA_CLOUD_CONTEXT?.homesteadId === result.data) showStatus('Invitation accepted.');
+    } catch {
+      if (review.version === invitationReviewVersion) resetInvitationReview('Invitation result could not be confirmed. Check your account and review it again before trying to join.');
+    } finally {
+      invitationJoinBusy = false;
+      setBusy(false);
     }
-    return result;
-  }, 'Invitation accepted.'));
+  });
 
   const roleSelect = document.querySelector('#cloudInvitationRole');
   const updateRoleDescription = () => {
@@ -440,15 +602,34 @@ async function initializeCloud() {
   });
 
   client.auth.onAuthStateChange((event, session) => {
-    window.setTimeout(() => refreshAccount(session, event).catch(error => showStatus(error.message, true)), 0);
+    const eventRefresh = ++accountRefresh;
+    invitationJoinReady = false;
+    invitationAccess = null;
+    invitationList.replaceChildren();
+    clearInvitationResult();
+    renderInvitationPrerequisite();
+    resetInvitationReview();
+    window.setTimeout(() => {
+      if (eventRefresh !== accountRefresh) return;
+      const pending = refreshAccount(session, event);
+      const startedRefresh = accountRefresh;
+      pending.catch(error => { if (startedRefresh === accountRefresh) showStatus(error.message, true); });
+    }, 0);
   });
 
   window.addEventListener('online', async () => {
-    const { data: { session } } = await client.auth.getSession();
-    refreshAccount(session).catch(error => showStatus(error.message || 'Cloud access could not reconnect.', true));
+    const before = accountRefresh;
+    const { data: { session }, error } = await client.auth.getSession();
+    if (before !== accountRefresh) return;
+    if (error) { showStatus(error.message || 'Cloud access could not reconnect.', true); return; }
+    const pending = refreshAccount(session);
+    const startedRefresh = accountRefresh;
+    pending.catch(error => { if (startedRefresh === accountRefresh) showStatus(error.message || 'Cloud access could not reconnect.', true); });
   });
 
+  const initialRefresh = accountRefresh;
   const { data: { session }, error } = await client.auth.getSession();
+  if (initialRefresh !== accountRefresh) return;
   if (error) throw error;
   await refreshAccount(session);
 }

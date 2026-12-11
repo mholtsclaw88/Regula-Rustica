@@ -33,6 +33,67 @@ jobs:
         run: psql -X -h 127.0.0.1 -U postgres -d chore_claim_test -f tests/chore-push-claim.postgres.sql
         env:
           PGPASSWORD: synthetic-ci-only
+  invitation-preview-sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_PASSWORD: synthetic-invitation-ci-only
+          POSTGRES_DB: rr_invitation_preview_fixture_ci
+        ports:
+          - 5432:5432
+        volumes:
+          - "${{ github.workspace }}:${{ github.workspace }}:ro"
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rr_invitation_preview_fixture_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install and verify runner PostgreSQL diagnostic client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+          command -v psql
+          psql --version
+      - name: Prepare PostgreSQL service loopback transport
+        id: invitation-psql
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          wrapper="$RUNNER_TEMP/regula-invitation-psql"
+          cat > "$wrapper" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec docker exec --env PGPASSWORD --env PGSSLMODE --env PGCONNECT_TIMEOUT \
+            "${CI_POSTGRES_CONTAINER:?Synthetic PostgreSQL service container is required}" psql "$@"
+          SH
+          chmod 700 "$wrapper"
+          printf 'path=%s\n' "$wrapper" >> "$GITHUB_OUTPUT"
+          docker exec "$CI_POSTGRES_CONTAINER" psql --version
+      - name: Diagnose transport and verify actual invitation migration through native fixture and driver
+        run: |
+          echo 'Runner port-mapped transport (original fixture guard failure)'
+          PGPASSWORD="$REGULA_TEST_DATABASE_PASSWORD" psql -X -h 127.0.0.1 -p 5432 -U postgres -d "$REGULA_TEST_DATABASE_NAME" -v ON_ERROR_STOP=1 -c 'select inet_server_addr()::text as server_address, current_database() as fixture_database, version() as server_version;'
+          echo 'PostgreSQL service loopback transport used by the actual native driver'
+          PGPASSWORD="$REGULA_TEST_DATABASE_PASSWORD" PGSSLMODE=disable PGCONNECT_TIMEOUT=5 "$REGULA_TEST_PSQL" -X -h 127.0.0.1 -p 5432 -U postgres -d "$REGULA_TEST_DATABASE_NAME" -v ON_ERROR_STOP=1 -c 'select inet_server_addr()::text as server_address, current_database() as fixture_database, version() as server_version;'
+          npm run test:database
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          REGULA_TEST_PSQL: ${{ steps.invitation-psql.outputs.path }}
+          REGULA_TEST_DATABASE_HOST: 127.0.0.1
+          REGULA_TEST_DATABASE_PORT: '5432'
+          REGULA_TEST_DATABASE_USER: postgres
+          REGULA_TEST_DATABASE_NAME: rr_invitation_preview_fixture_ci
+          REGULA_TEST_DATABASE_PASSWORD: synthetic-invitation-ci-only
   tests:
     # Playwright 1.58.2 does not install on the current ubuntu-latest (26.04).
     runs-on: ubuntu-24.04

@@ -171,6 +171,35 @@ The application should clearly distinguish:
 
 Invalid invitations must not reveal private Homestead information beyond what is necessary to explain the error.
 
+The browser calls the read-only authenticated `preview_invitation` RPC before
+showing a separate Accept invitation action. Only an eligible email-matched
+recipient receives the Homestead name and proposed role. Matching recipients
+can see expired, revoked, or used status without private details; unknown tokens
+and wrong-email recipients receive the same unavailable response. Existing
+members receive no private preview. Token/account changes clear the review.
+
+Confirmation sends the exact reviewed token through `accept_invitation`, which
+revalidates the invitation under its existing transaction lock. Preview never
+reserves or consumes an invitation. If preview cannot be checked, acceptance
+remains unavailable. NULL account email cannot match an email-bound invitation.
+
+An isolated native PostgreSQL fixture in
+`tests/fixtures/invitation-preview.native.sql` loads the exact foundation,
+invitation lifecycle, and preview migrations with synthetic auth claims. It
+checks privileges, private disclosure, read-only behavior, all roles and invalid
+states, NULL-email rejection, and authoritative single-use acceptance. It is
+intended only for an empty disposable database and rolls back its setup. This
+does not replace full Supabase-stack/RLS integration testing.
+
+Run `npm run test:database` with explicit fixture-only
+`REGULA_TEST_PSQL`, `REGULA_TEST_DATABASE_HOST` (127.0.0.1 or ::1),
+`REGULA_TEST_DATABASE_PORT`, `REGULA_TEST_DATABASE_USER`, and
+`REGULA_TEST_DATABASE_PASSWORD` environment variables. The database defaults to
+`rr_invitation_preview_fixture`; optional `REGULA_TEST_DATABASE_NAME` must use
+that name or a suffix starting with an underscore. Missing dependencies and
+nonlocal targets fail the check rather than skip it. Do not print the password
+or run this fixture against an existing Supabase database.
+
 ## Member Removal
 
 A Steward may remove another member.
