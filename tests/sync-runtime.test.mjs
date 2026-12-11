@@ -7,6 +7,7 @@ import { LocalSyncState, SYNC_STORAGE_KEYS, syncDiagnosticSummary } from '../syn
 import { DOMAIN_ORDER, conflictPresentation } from '../sync/entities.mjs';
 import { premiumSyncAvailable } from '../sync/premium-access.mjs';
 import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from '../sync/support-diagnostics.mjs';
+import { pendingWorkSnapshot } from '../sync/pending-work.mjs';
 
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
 const source = (await readFile(new URL('../sync/runtime.mjs', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
@@ -14,15 +15,17 @@ const source = (await readFile(new URL('../sync/runtime.mjs', import.meta.url), 
 test('current bootstrap and invitation assets bypass old caches while recovery modules retain their release URLs', async () => {
   const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
   const [html, bootstrap, runtime, worker] = await Promise.all(['index.html', 'app-bootstrap.mjs', 'sync/runtime.mjs', 'service-worker.js'].map(read));
-  const bootstrapVersion = 'invitation-preview-release-v1', recoveryVersion = 'sync-running-recovery-v1';
+  const bootstrapVersion = 'signout-release-v1', recoveryVersion = 'sync-running-recovery-v1';
   assert.ok(html.includes('app-bootstrap.mjs?v=' + bootstrapVersion));
   assert.ok(bootstrap.includes('cloud-auth.js?v=' + bootstrapVersion));
   assert.ok(worker.includes('regula-rustica-notifications-v1-' + bootstrapVersion));
   for (const path of ['app-bootstrap.mjs', 'cloud-auth.js']) assert.ok(worker.includes(path + '?v=' + bootstrapVersion), path + ' must be available offline');
-  for (const [code, path] of [[bootstrap, 'app.js'], [bootstrap, 'sync/runtime.mjs'], [runtime, 'engine.mjs'], [runtime, 'local-state.mjs']]) {
+  for (const [code, path] of [[bootstrap, 'app.js'], [runtime, 'engine.mjs'], [runtime, 'local-state.mjs']]) {
     assert.ok(code.includes(path + '?v=' + recoveryVersion), path + ' must retain the current recovery release');
   }
-  for (const path of ['app.js', 'sync/runtime.mjs', 'sync/engine.mjs', 'sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');
+  for (const path of ['app.js', 'sync/engine.mjs', 'sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');
+  assert.ok(bootstrap.includes('sync/runtime.mjs?v=' + bootstrapVersion));
+  for (const path of ['sync/runtime.mjs','sync/pending-work.mjs','chore-push-client.mjs','cloud-auth.css']) assert.ok(worker.includes(path + '?v=' + bootstrapVersion));
 });
 
 class Element extends EventTarget {
@@ -96,7 +99,7 @@ async function runtime({ edits = false, online = true, premium = true, failDownl
     SyncEngine, conflictPresentation, premiumSyncAvailable,
     LocalSyncState: class extends LocalSyncState { constructor() { super(storage); } },
     SupabaseSyncAdapter: class { constructor(client) { return client; } },
-    syncDiagnosticSummary, SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode,
+    syncDiagnosticSummary, SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode, pendingWorkSnapshot,
     setInterval: () => {}, clearTimeout: id => timers.delete(id),
     setTimeout: callback => { const id = {}; timers.set(id, callback); return id; }
   });
@@ -226,4 +229,16 @@ test('offline and Premium-paused manual controls never record a false attempt',a
     h.elements.get('#syncNow').dispatchEvent(new Event('click'));await h.idle();
     assert.equal(vm.runInContext('lastManualAttempt',h.sandbox),null);assert.equal(h.cloud.reads,0);assert.equal(h.cloud.writes.length,0);assert.equal(JSON.stringify(h.state()),before);
   }
+});
+
+test('pending-work runtime query uses the live owner without queue writes or diagnostics changes',async()=>{
+ const fixture=await runtime({normal:true});fixture.window.RegulaRusticaStorage=fixture.storage;
+ const before=fixture.storage.getItem(SYNC_STORAGE_KEYS.state),diagnostics=fixture.window.RegulaRusticaSync.getStatus();
+ const result=fixture.window.RegulaRusticaSync.getPendingWork(fixture.homestead);assert.equal(result.queued,1);assert.equal(result.hasPending,true);
+ assert.equal(fixture.storage.getItem(SYNC_STORAGE_KEYS.state),before);assert.deepEqual(fixture.window.RegulaRusticaSync.getStatus(),diagnostics);
+});
+test('pending-work runtime query fails safe for unreadable or malformed native metadata',async()=>{
+ const fixture=await runtime({normal:true});fixture.window.RegulaRusticaStorage={getItem:()=>'{bad',dirty:new Map([['retained','bytes']])};
+ const result=fixture.window.RegulaRusticaSync.getPendingWork();assert.equal(result.unknown,true);assert.equal(result.uncommitted,true);
+ fixture.window.RegulaRusticaStorage={getItem:()=>{throw Error('unreadable');}};assert.equal(fixture.window.RegulaRusticaSync.getPendingWork().unknown,true);
 });

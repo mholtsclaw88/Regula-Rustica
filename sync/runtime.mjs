@@ -5,6 +5,8 @@ import { LocalSyncState, syncDiagnosticSummary } from './local-state.mjs?v=sync-
 import { premiumSyncAvailable } from './premium-access.mjs';
 import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from './support-diagnostics.mjs?v=sync-running-recovery-v1';
 
+import { pendingWorkSnapshot } from './pending-work.mjs?v=signout-release-v1';
+
 const state = new LocalSyncState();
 const status = document.querySelector('#syncStatus');
 const actions = document.querySelector('#syncFirstActions');
@@ -102,6 +104,20 @@ const HEADER_STATUS_ICONS = Object.freeze({
 
 window.RegulaRusticaSync = Object.freeze({
   isInitialized: () => state.state.initialSyncCompleted,
+  getPendingWork: homesteadId => {
+    let uncommitted = false;
+    const unknown = () => Object.freeze({ hasPending: true, unknown: true, uncommitted });
+    try {
+      const storage = window.RegulaRusticaStorage;
+      uncommitted = Boolean(storage?.dirty?.size || storage?.pending);
+      const raw = storage?.getItem('regulaRusticaSyncV1');
+      const saved = raw == null ? null : JSON.parse(raw);
+      if (!storage || (raw != null && (!saved || saved.schemaVersion !== 1 || !Array.isArray(saved.outbox) || !Array.isArray(saved.conflicts)))) return unknown();
+      return pendingWorkSnapshot(state.state, window.RegulaRusticaLocal.read(), homesteadId ?? context?.homesteadId, {
+        uncommitted
+      });
+    } catch { return unknown(); }
+  },
   getStatus: () => headerStatusSnapshot(lastStatusKind),
   initializeUpload: async () => {
     await connectPromise;

@@ -76,3 +76,8 @@
 
 #syncSupportDetails > summary { box-sizing: border-box; min-height: 44px; padding-block: 10px; }
 #syncCopySupport { min-height: 44px; }
+
+#cloudSignOutWarning { max-height: calc(100dvh - 32px); overflow-y: auto; }
+#cloudSignOutPendingList { padding-left: 22px; }
+.sign-out-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.sign-out-actions .btn { min-height: 44px; }

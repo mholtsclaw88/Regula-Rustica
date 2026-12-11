@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css?v=calendar-clearance-v1">
   <link rel="stylesheet" href="housekeeping.css?v=calendar-clearance-v1">
-  <link rel="stylesheet" href="cloud-auth.css?v=sync-running-recovery-v1">
+  <link rel="stylesheet" href="cloud-auth.css?v=signout-release-v1">
   <link rel="stylesheet" href="onboarding.css?v=standard-onboarding-v1">
   <title>Regula Rustica</title>
   <script src="housekeeping-data.js?v=today-focus-v1" defer></script>
@@ -21,7 +21,7 @@
   <script src="records-relationships.js?v=data-entry-forms-v2" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=invitation-preview-release-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=signout-release-v1" type="module"></script>
 </head>
 <body>
   <section class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -655,6 +655,16 @@
             <label>New password<input id="cloudNewPassword" type="password" autocomplete="new-password" minlength="8" required></label>
             <button class="btn primary" type="submit">Save new password</button>
           </form>
+          </dialog>
+          <dialog class="account-cloud-dialog" id="cloudSignOutWarning" aria-labelledby="cloudSignOutWarningTitle" aria-describedby="cloudSignOutWarningText">
+            <header class="account-cloud-dialog-head"><h3 id="cloudSignOutWarningTitle">Sign out with work still on this device?</h3></header>
+            <p id="cloudSignOutWarningText">Your saved work stays on this device. Sync stops until you sign back in to the same Homestead. Signing out does not clear this device.</p>
+            <ul id="cloudSignOutPendingList"></ul>
+            <p id="cloudSignOutUnsaved" class="cloud-status error hidden">Some latest changes have not finished saving on this device. Keep this app open and retry saving or download a backup.</p>
+            <div class="sign-out-actions">
+              <button class="btn secondary" id="cloudSignOutCancel" type="button" autofocus>Cancel</button>
+              <button class="btn primary" id="cloudSignOutConfirm" type="button">Sign out on this device</button>
+            </div>
           </dialog>
           <dialog class="account-cloud-dialog" id="accountCloudPremiumDetails" aria-labelledby="accountCloudPremiumTitle">
             <header class="account-cloud-dialog-head"><h3 id="accountCloudPremiumTitle">Premium plan &amp; gifts</h3><button class="btn secondary" type="button" data-account-cloud-close>Close</button></header>
