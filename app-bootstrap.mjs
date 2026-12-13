@@ -68,7 +68,7 @@ try {
   if (!window.RegulaRustica) throw new Error('Your saved Farm Book could not be opened. Existing saved data has been kept.');
   await window.RegulaRusticaStorage.flush();
   await loadScript('ledger-allocations.js?v=ledger-api-v2', 'data-ledger-allocations');
-  await loadScript('onboarding.js?v=account-cloud-dialogs-v1');
+  await loadScript('onboarding.js?v=onboarding-actions-release-v1');
   await loadScript('ui-refinements.js?v=cyril-record-matching-v1');
   // Register sync listeners before authentication can publish a cloud context.
   await import('./sync/runtime.mjs?v=signout-release-v1');

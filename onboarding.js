@@ -45,6 +45,8 @@
     $('#onboardingProgress').textContent = position < 0 ? 'Cloud' : `Step ${roman[position]}`;
     $('#onboardingProgress').setAttribute('aria-label', position < 0 ? 'Cloud account setup' : `Onboarding section ${position + 1} of 7`);
     $('#onboardingBack').classList.toggle('hidden', currentStep === 1);
+    const actions = screens.find(screen => Number(screen.dataset.onboardingStep) === currentStep)?.querySelector('.onboarding-actions');
+    if (actions) actions.prepend($('#onboardingLater'));
     $('#onboardingLater').classList.toggle('hidden', currentStep === 1 || currentStep === 8);
     if (persist) updateState({ step: currentStep, dismissed: false });
     if (currentStep === 2) renderHomestead();
