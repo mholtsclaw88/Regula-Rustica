@@ -16,10 +16,12 @@ test('changed household assets bypass old caches while sign-out and recovery mod
   const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
   const [html, bootstrap, runtime, worker] = await Promise.all(['index.html', 'app-bootstrap.mjs', 'sync/runtime.mjs', 'service-worker.js'].map(read));
   const householdVersion = 'household-person-release-v1', signoutVersion = 'signout-release-v1', recoveryVersion = 'sync-running-recovery-v1';
-  assert.ok(html.includes('app-bootstrap.mjs?v=' + householdVersion));
+  const onboardingVersion = 'onboarding-actions-release-v1';
+  assert.ok(html.includes('app-bootstrap.mjs?v=' + onboardingVersion));
+  assert.ok(worker.includes('app-bootstrap.mjs?v=' + onboardingVersion));
   assert.ok(bootstrap.includes('cloud-auth.js?v=' + signoutVersion));
-  assert.ok(worker.includes('regula-rustica-notifications-v1-' + signoutVersion + '-' + householdVersion));
-  for (const path of ['app-bootstrap.mjs','app.js','styles.css','form-selector.js','records-relationships.js']) assert.ok(worker.includes(path + '?v=' + householdVersion), path + ' must be available offline');
+  assert.ok(worker.includes('regula-rustica-notifications-v1-' + signoutVersion + '-' + householdVersion + '-' + onboardingVersion));
+  for (const path of ['app.js','styles.css','form-selector.js','records-relationships.js']) assert.ok(worker.includes(path + '?v=' + householdVersion), path + ' must be available offline');
   assert.ok(bootstrap.includes('app.js?v=' + householdVersion));
   for (const path of ['engine.mjs','local-state.mjs']) assert.ok(runtime.includes(path + '?v=' + recoveryVersion), path + ' must retain the current recovery release');
   for (const path of ['sync/engine.mjs','sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');

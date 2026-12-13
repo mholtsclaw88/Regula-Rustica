@@ -75,6 +75,15 @@ test('new installs start empty and incomplete while legacy installs default to c
 
 test('onboarding assets are part of the offline shell', () => {
   assert.match(worker, /regula-rustica-notifications-v1/);
-  assert.match(worker, /onboarding\.css\?v=standard-onboarding-v1/);
-  assert.match(worker, /onboarding\.js\?v=account-cloud-dialogs-v1/);
+  assert.match(worker, /onboarding\.css\?v=onboarding-actions-release-v1/);
+  assert.match(worker, /onboarding\.js\?v=onboarding-actions-release-v1/);
+});
+
+test('onboarding cache URLs agree across the document, bootstrap and offline worker', async () => {
+  const bootstrap = await read('app-bootstrap.mjs');
+  const version = 'onboarding-actions-release-v1';
+  assert.ok(html.includes('onboarding.css?v=' + version));
+  assert.ok(html.includes('app-bootstrap.mjs?v=' + version));
+  assert.ok(bootstrap.includes('onboarding.js?v=' + version));
+  for (const asset of ['onboarding.css', 'onboarding.js', 'app-bootstrap.mjs']) assert.ok(worker.includes(asset + '?v=' + version));
 });

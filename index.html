@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="styles.css?v=household-person-release-v1">
   <link rel="stylesheet" href="housekeeping.css?v=calendar-clearance-v1">
   <link rel="stylesheet" href="cloud-auth.css?v=signout-release-v1">
-  <link rel="stylesheet" href="onboarding.css?v=standard-onboarding-v1">
+  <link rel="stylesheet" href="onboarding.css?v=onboarding-actions-release-v1">
   <title>Regula Rustica</title>
   <script src="housekeeping-data.js?v=today-focus-v1" defer></script>
   <script src="task-foundation.js?v=today-focus-v1" defer></script>
@@ -21,7 +21,7 @@
   <script src="records-relationships.js?v=household-person-release-v1" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=household-person-release-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=onboarding-actions-release-v1" type="module"></script>
 </head>
 <body>
   <section class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -30,7 +30,7 @@
       <div class="onboarding-brand"><strong>Regula Rustica</strong><span>Ora et labora · Ut in omnibus glorificetur Deus</span></div>
       <span class="onboarding-progress" id="onboardingProgress" aria-label="Onboarding section">Step I</span>
     </header>
-    <button class="onboarding-later hidden" id="onboardingLater" type="button">Finish later</button>
+    <button class="btn secondary onboarding-later hidden" id="onboardingLater" type="button">Finish later</button>
     <main class="onboarding-main">
       <section class="onboarding-screen opening" data-onboarding-step="1">
         <p class="onboarding-eyebrow">A Rural Rule</p>
@@ -57,7 +57,7 @@
             <div class="onboarding-logo-framing hidden" id="onboardingLogoFraming"><small>Drag to reposition.</small><label>Zoom<input id="onboardingLogoZoom" type="range" min="1" max="3" step="0.05" value="1"></label></div>
           </div>
           <p class="form-status" id="onboardingHomesteadStatus" role="status"></p>
-          <button class="btn primary" type="submit">Continue</button>
+          <div class="onboarding-actions"><button class="btn primary" type="submit">Continue</button></div>
         </form>
       </section>
 
@@ -65,7 +65,7 @@
         <p class="onboarding-eyebrow">The Standard Farm Book</p><h2>Begin with what is here.</h2>
         <p class="onboarding-lead">Regula Rustica works on this device without an account. Keep Records, Tasks, Yield, Journal, Ledger, and Calendar close to the work itself—even without internet.</p>
         <p class="onboarding-note">Your work is saved on this device. Download backups regularly. Premium Cloud Sync can be added later to share this Homestead across devices; it is not required for ordinary work.</p>
-        <button class="btn primary" id="onboardingModeContinue" type="button">Continue locally</button>
+        <div class="onboarding-actions"><button class="btn primary" id="onboardingModeContinue" type="button">Continue locally</button></div>
       </section>
 
       <section class="onboarding-screen hidden" data-onboarding-step="4">
@@ -124,8 +124,8 @@
         <section class="onboarding-today-preview" aria-labelledby="onboardingTodayTitle"><header><div><span>Horarium</span><h3 id="onboardingTodayTitle">Today</h3></div><time id="onboardingFinalDate"></time></header><div class="onboarding-final-stats" id="onboardingFinalStats"></div><div class="onboarding-final-schedule" id="onboardingFinalSchedule"></div></section>
         <blockquote><strong>The rule is not the work itself.</strong> It is the order that gives prayer, labor, responsibility, and rest each their proper place—so that what has been entrusted to your care may be tended faithfully, and the work of the Homestead may serve the good of the household rather than consume it.</blockquote>
         <p class="onboarding-motto">Ora et labora · Ut in omnibus glorificetur Deus.</p>
+        <div class="onboarding-actions onboarding-completion"><button class="btn primary onboarding-primary" id="onboardingFinish" type="button">Enter Regula Rustica</button></div>
         <section class="onboarding-premium-invitation"><span class="onboarding-eyebrow">When you are ready</span><h3>Go further with Premium.</h3><p>Cloud Sync connects this Homestead across your devices and household. Cyril the Cellarer can help prepare entries, read receipts, and answer questions. Premium is optional; your local Farm Book remains yours.</p><small>Premium gift codes are available now. Purchases are not available yet.</small><button class="btn secondary" id="onboardingExplorePremium" type="button">Explore Premium</button></section>
-        <button class="btn primary onboarding-primary" id="onboardingFinish" type="button">Enter Regula Rustica</button>
       </section>
     </main>
   </section>
