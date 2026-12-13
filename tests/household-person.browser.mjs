@@ -53,7 +53,7 @@ async function verifyPersonControl(name,expected){
   else assert.equal(await native.locator('option:checked').textContent(),expected);
   assert.ok(measured.control.height>=44,'person control is at least44px');
   await control.focus();assert.equal(await control.evaluate(node=>document.activeElement===node),true);
-  if(enhanced){await control.click();await page.locator('.rr-selector-dialog').waitFor({state:'visible'});await page.keyboard.press('Escape');assert.equal(await control.evaluate(node=>document.activeElement===node),true,'selector returns keyboard focus');}
+  if(enhanced){const originalTrigger=await control.elementHandle();await control.click();await page.locator('.rr-selector-dialog').waitFor({state:'visible'});await page.keyboard.press('Escape');await page.locator('.rr-selector-dialog').waitFor({state:'hidden'});await page.waitForFunction(node=>!document.querySelector('.rr-selector-dialog').open&&document.activeElement===node,originalTrigger);assert.equal(await control.evaluate(node=>document.activeElement===node),true,'selector returns keyboard focus');}
  }
  await page.setViewportSize({width:390,height:844});
 }

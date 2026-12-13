@@ -16,6 +16,9 @@
   const onboarding = data => data.settings.onboarding || { version: 1, step: 1, mode: null, completed: false, dismissed: false };
   const write = (data, source = 'onboarding') => window.RegulaRusticaLocal.write(data, source);
   let currentStep = 1;
+  let presentation = 0;
+  let returnFocus = null;
+  let childOwners = [];
   let logoFile = null;
   let logoUrl = '';
   let logoCrop = { x: 50, y: 50, zoom: 1 };
@@ -55,18 +58,92 @@
     if (currentStep === 7) renderRhythm();
     if (currentStep === 8) renderFinal();
     root.scrollTo({ top: 0 });
+    if (root.open) focusStep();
   }
 
+  function focusStep() {
+    const heading = screens.find(screen => Number(screen.dataset.onboardingStep) === currentStep)?.querySelector('h2');
+    if (!heading) return;
+    heading.id ||= 'onboardingStepTitle' + currentStep;
+    heading.tabIndex = -1;
+    root.setAttribute('aria-labelledby', heading.id);
+    heading.focus({ preventScroll: true });
+  }
+  const visible = node => Boolean(node?.isConnected && node.getClientRects().length
+    && !node.closest('[inert]') && getComputedStyle(node).visibility === 'visible');
+  const usableControl = node => visible(node) && node.tabIndex >= 0 && !node.matches(':disabled');
+  const controlsIn = dialog => [...dialog.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]')].filter(usableControl);
+  function focusCurrentView() {
+    const heading = document.querySelector('.view.active h2');
+    if (visible(heading)) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+  }
+  function currentChild() {
+    childOwners = childOwners.filter(owner => owner.generation === presentation
+      && owner.dialog.isConnected && owner.dialog.matches(':modal'));
+    return childOwners.at(-1);
+  }
   function open() {
-    root.classList.remove('hidden');
-    document.body.classList.add('onboarding-open');
-    showStep(onboarding(window.RegulaRusticaLocal.read()).step || 1, false);
+    const request = ++presentation;
+    returnFocus = document.activeElement;
+    childOwners = [];
+    const present = () => {
+      const state = onboarding(window.RegulaRusticaLocal.read());
+      if (request !== presentation || state.completed || state.dismissed || !root.isConnected) return;
+      root.classList.remove('hidden');
+      showStep(state.step || 1, false);
+      if (!root.open) root.showModal();
+      document.body.classList.add('onboarding-open');
+      focusStep();
+    };
+    // Bootstrap announces readiness before closing its real startup dialog.
+    // Failed startup retains that dialog and must never present onboarding.
+    const startup = document.querySelector('.device-storage-startup[open]');
+    if (startup) startup.addEventListener('close', present, { once: true });
+    else present();
   }
 
-  function close() {
+  function close({ restoreFocus = true } = {}) {
+    ++presentation;
+    childOwners = [];
+    if (root.open) root.close();
     root.classList.add('hidden');
     document.body.classList.remove('onboarding-open');
+    if (restoreFocus) {
+      const previous = usableControl(returnFocus) && !root.contains(returnFocus) ? returnFocus : null;
+      const resume = document.querySelector('#onboardingResumeButton');
+      const target = previous || (usableControl(resume) ? resume : null);
+      if (target) target.focus({ preventScroll: true });
+      else focusCurrentView();
+    }
   }
+  root.addEventListener('cancel', event => event.preventDefault());
+  // Native children are body siblings. Keep a stack of actual modal owners so
+  // selector close returns to Record rather than a stale selector or outer shell.
+  document.addEventListener('focusin', event => {
+    if (!root.open) return;
+    const owner = event.target.closest('dialog');
+    if (owner && owner !== root && owner.matches(':modal')) {
+      currentChild();
+      childOwners = childOwners.filter(child => child.dialog !== owner);
+      childOwners.push({ dialog: owner, target: event.target, generation: presentation });
+      return;
+    }
+    const child = currentChild();
+    if (!child || !root.contains(event.target)) return;
+    const target = usableControl(child.target) && child.dialog.contains(child.target)
+      ? child.target : controlsIn(child.dialog)[0] || child.dialog;
+    target.focus({ preventScroll: true });
+  });
+  root.addEventListener('keydown', event => {
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || !root.open || currentChild()) return;
+    const controls = controlsIn(root);
+    const current = document.activeElement;
+    if (!controls.length) { event.preventDefault(); focusStep(); return; }
+    if (!controls.includes(current) || current === (event.shiftKey ? controls[0] : controls.at(-1))) {
+      event.preventDefault();
+      (event.shiftKey ? controls.at(-1) : controls[0]).focus();
+    }
+  });
 
   function renderHomestead() {
     const data = window.RegulaRusticaLocal.read();
@@ -294,6 +371,8 @@
   $('#onboardingRecordForm').addEventListener('submit', event => {
     event.preventDefault();
     const type = root.querySelector('[name="onboardingRecordType"]:checked')?.value || 'Animal';
+    // Pointer activation does not focus buttons in every engine.
+    (event.submitter || $('#onboardingRecordForm button[type="submit"]')).focus({ preventScroll: true });
     window.RegulaRustica.openRecordEditor(type);
   });
   root.querySelectorAll('[name="onboardingRecordType"]').forEach(input => input.addEventListener('change', event => {
@@ -412,9 +491,10 @@
   document.querySelector('#onboardingResumeButton').addEventListener('click', () => { updateState({ dismissed: false }); open(); });
   function finish(openPremium = false) {
     updateState({ step: 8, completed: true, dismissed: false });
-    close();
+    close({ restoreFocus: false });
     window.RegulaRustica.materializeRecurringTasks('onboarding-finish');
     document.querySelector(`.nav button[data-view="${openPremium ? 'settings' : 'today'}"]`)?.click();
+    if (!openPremium) focusCurrentView();
     if (openPremium) requestAnimationFrame(() => {
       document.querySelector('[data-settings-category="cloud"]')?.click();
       document.querySelector('[data-account-cloud-open="accountCloudPremiumDetails"]')?.click();
@@ -425,7 +505,7 @@
   $('#onboardingSkipSetup').addEventListener('click', () => { updateState({ mode: 'local', dismissed: true }); close(); });
   $('#onboardingReturningSignIn').addEventListener('click', () => {
     updateState({ dismissed: true });
-    close();
+    close({ restoreFocus: false });
     document.querySelector('.nav button[data-view="settings"]')?.click();
     requestAnimationFrame(() => {
       document.querySelector('[data-settings-category="cloud"]')?.click();
