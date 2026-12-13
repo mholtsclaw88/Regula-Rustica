@@ -1745,7 +1745,7 @@ function renderTasks() {
   const historicalAssignments = data.assignments.filter(item => !item.removedAt && item.assignmentType === 'assignee');
   data.people.filter(person => !person.deletedAt && (activeIds.has(person.id) || historicalAssignments.some(item => item.personId === person.id || (person.memberId && item.memberId === person.memberId))))
     .sort((a, b) => personDisplayName(a).localeCompare(personDisplayName(b)))
-    .forEach(person => assigneeFilter.add(new Option(`${personDisplayName(person)}${person.personType === 'child' ? ' (child)' : ''}`, person.id)));
+    .forEach(person => assigneeFilter.add(new Option(`${personDisplayName(person)}${person.personType === 'child' ? ' (no account)' : ''}`, person.id)));
   if ([...assigneeFilter.options].some(option => option.value === selectedAssignee)) assigneeFilter.value = selectedAssignee;
 
   const status = document.querySelector('[name="taskStatusFilter"]:checked')?.value || 'open';
@@ -1795,9 +1795,9 @@ function renderPeople() {
     .forEach(person => {
       const row = document.createElement('div');
       row.className = 'task';
-      row.innerHTML = `<div class="task-body"><strong>${escapeHtml(person.displayName)}</strong><div class="meta">Child · No account access</div></div><div class="actions"><button class="btn ghost edit" type="button">Rename</button><button class="btn ghost del" type="button">Remove</button></div>`;
+      row.innerHTML = `<div class="task-body"><strong>${escapeHtml(person.displayName)}</strong><div class="meta">Household person · No account access</div></div><div class="actions"><button class="btn ghost edit" type="button">Rename</button><button class="btn ghost del" type="button">Remove</button></div>`;
       row.querySelector('.edit').addEventListener('click', () => {
-        const nextName = prompt('Child name', person.displayName)?.trim();
+        const nextName = prompt('Person name', person.displayName)?.trim();
         if (!nextName || nextName === person.displayName) return;
         person.displayName = nextName;
         person.updatedAt = nowIso();
@@ -2415,7 +2415,7 @@ function addPersonSelect(root, selected = '') {
   const previous = data.people.find(person => person.id === selected && !person.deletedAt);
   if (previous && !people.some(person => person.id === previous.id)) people.push(previous);
   people.forEach(person => select.add(new Option(
-    `${personDisplayName(person)}${person.personType === 'child' ? ' (child)' : ''}`,
+    `${personDisplayName(person)}${person.personType === 'child' ? ' (no account)' : ''}`,
     person.id
   )));
   select.value = selected || '';

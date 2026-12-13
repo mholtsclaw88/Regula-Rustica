@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=calendar-clearance-v1">
+  <link rel="stylesheet" href="styles.css?v=household-person-release-v1">
   <link rel="stylesheet" href="housekeeping.css?v=calendar-clearance-v1">
   <link rel="stylesheet" href="cloud-auth.css?v=signout-release-v1">
   <link rel="stylesheet" href="onboarding.css?v=standard-onboarding-v1">
@@ -17,11 +17,11 @@
   <script src="task-foundation.js?v=today-focus-v1" defer></script>
   <script src="record-documents.js?v=identity-logo-access-v1" defer></script>
   <script src="journal-foundation.js?v=journal-consolidation-v3" defer></script>
-  <script src="form-selector.js?v=responsible-party-selectors-v2" defer></script>
-  <script src="records-relationships.js?v=data-entry-forms-v2" defer></script>
+  <script src="form-selector.js?v=household-person-release-v1" defer></script>
+  <script src="records-relationships.js?v=household-person-release-v1" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=signout-release-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=household-person-release-v1" type="module"></script>
 </head>
 <body>
   <section class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -467,7 +467,7 @@
               </button>
               <button class="settings-category-card" type="button" data-settings-category="people">
                 <span class="settings-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></span>
-                <span><strong>People &amp; Roles</strong><small>Household people, children, and roles</small></span><span class="settings-chevron" aria-hidden="true">›</span>
+                <span><strong>People &amp; Roles</strong><small>Household profiles and account roles</small></span><span class="settings-chevron" aria-hidden="true">›</span>
               </button>
             </div>
           </section>
@@ -535,19 +535,18 @@
         </article>
         <article class="card settings-section hidden" id="settingPeople" data-settings-panel="people">
           <button class="settings-back" type="button">← Settings</button>
-          <header class="settings-section-head"><span class="label">Household participation</span><h2 tabindex="-1">People &amp; stewardship</h2><p class="muted">See who participates and manage local child profiles used for task assignment.</p></header>
+          <header class="settings-section-head"><span class="label">Household participation</span><h2 tabindex="-1">People &amp; stewardship</h2><p class="muted">See who participates and manage household profiles without accounts used for task assignment.</p></header>
           <h3 class="settings-rule-title">Account-backed members</h3>
           <div id="memberList" class="settings-person-list"></div>
           <p id="memberEmpty" class="empty">No cloud household members are stored on this device.</p>
-          <h3 class="settings-rule-title">Children without accounts</h3>
-          <p class="muted">Add a child without creating an account. Children can be assigned tasks, but receive no sign-in, role, permissions, or cloud access.</p>
+          <h3 class="settings-rule-title">People without accounts</h3>
+          <p class="muted">Add a household person without creating an account. They can be assigned tasks, but receive no sign-in, role, permissions, or cloud access.</p>
           <form id="childForm" class="form-grid">
-            <label>Child name<input id="childName" maxlength="120" autocomplete="off" required></label>
-            <button class="btn primary" type="submit">Add child</button>
+            <label>Person name<input id="childName" maxlength="120" autocomplete="off" required></label>
+            <button class="btn primary" type="submit">Add person</button>
           </form>
           <div id="childList" class="stack"></div>
-          <p id="childEmpty" class="empty">No children have been added.</p>
-          <p class="muted">Kiosk access is planned for a later sprint.</p>
+          <p id="childEmpty" class="empty">No household people have been added.</p>
         </article>
         <article class="card settings-section hidden" id="settingChoreWindows" data-settings-panel="rhythm">
           <button class="settings-back" type="button">← Settings</button>
