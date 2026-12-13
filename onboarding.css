@@ -1,5 +1,5 @@
 body.onboarding-open{overflow:hidden}
-.onboarding-shell{position:fixed;inset:0;z-index:1000;overflow:auto;background:var(--cream);color:var(--ink);background-image:radial-gradient(circle at 20% -10%,rgba(255,255,255,.42),transparent 35%)}
+.onboarding-shell{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;padding:0;position:fixed;inset:0;z-index:1000;overflow:auto;background:var(--cream);color:var(--ink);background-image:radial-gradient(circle at 20% -10%,rgba(255,255,255,.42),transparent 35%)}
 .onboarding-shell.hidden{display:none}
 .onboarding-top{position:sticky;top:0;z-index:3;display:grid;grid-template-columns:72px minmax(0,1fr) 72px;min-height:68px;align-items:center;padding:8px max(14px,calc((100vw - 920px)/2));border-bottom:3px double var(--gold);background:var(--forest);color:#f3ead6}
 .onboarding-top::after{content:"◇";position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);padding:0 5px;background:var(--forest);color:var(--gold);font-weight:700}
@@ -33,3 +33,7 @@ body.onboarding-open{overflow:hidden}
 @media(max-width:620px){.onboarding-top{grid-template-columns:48px minmax(0,1fr) 64px;padding-inline:10px}.onboarding-main{padding-top:22px}.onboarding-brand span{display:none}.onboarding-choice-grid{grid-template-columns:1fr}.onboarding-record-types{grid-template-columns:repeat(2,minmax(0,1fr))}.onboarding-window-form>div{grid-template-columns:1fr 1fr}.onboarding-window-form strong{grid-column:1/-1}.onboarding-suggestion{grid-template-columns:1fr 145px}.onboarding-final-stats{padding-inline:12px}.onboarding-today-preview>header,.onboarding-final-schedule{padding-inline:12px}.onboarding-final-task{margin-left:58px}}
 @media(max-width:390px){.onboarding-main{padding-inline:11px}.onboarding-screen h2{font-size:1.9rem}.onboarding-invite-fields{grid-template-columns:1fr}.onboarding-suggestion{grid-template-columns:1fr}.onboarding-suggestion select{width:100%}.onboarding-actions .btn{flex:1}}
 .onboarding-preview-label{margin:16px 0 7px;color:var(--forest2);font:700 .69rem/1.2 Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+
+/* Keep full-screen forms independent of generic native dialog spacing. */
+.onboarding-shell form{padding:0}
+.onboarding-screen h2:focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:3px}
