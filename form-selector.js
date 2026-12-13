@@ -165,6 +165,9 @@
     const selected = select.selectedOptions[0];
     const parts = optionParts(selected);
     trigger.querySelector('.rr-selector-value').textContent = parts.label || 'Select';
+    if (['personId', 'rrResponsiblePerson'].includes(select.name)) {
+      trigger.setAttribute('aria-label', `${labelText(select)}: ${parts.label || 'Select'}`);
+    }
     const meta = trigger.querySelector('.rr-selector-value-meta');
     meta.textContent = parts.meta;
     meta.classList.toggle('hidden', !parts.meta);

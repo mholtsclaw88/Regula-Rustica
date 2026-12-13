@@ -12,20 +12,19 @@ import { pendingWorkSnapshot } from '../sync/pending-work.mjs';
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
 const source = (await readFile(new URL('../sync/runtime.mjs', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
 
-test('current bootstrap and invitation assets bypass old caches while recovery modules retain their release URLs', async () => {
+test('changed household assets bypass old caches while sign-out and recovery modules retain their release URLs', async () => {
   const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
   const [html, bootstrap, runtime, worker] = await Promise.all(['index.html', 'app-bootstrap.mjs', 'sync/runtime.mjs', 'service-worker.js'].map(read));
-  const bootstrapVersion = 'signout-release-v1', recoveryVersion = 'sync-running-recovery-v1';
-  assert.ok(html.includes('app-bootstrap.mjs?v=' + bootstrapVersion));
-  assert.ok(bootstrap.includes('cloud-auth.js?v=' + bootstrapVersion));
-  assert.ok(worker.includes('regula-rustica-notifications-v1-' + bootstrapVersion));
-  for (const path of ['app-bootstrap.mjs', 'cloud-auth.js']) assert.ok(worker.includes(path + '?v=' + bootstrapVersion), path + ' must be available offline');
-  for (const [code, path] of [[bootstrap, 'app.js'], [runtime, 'engine.mjs'], [runtime, 'local-state.mjs']]) {
-    assert.ok(code.includes(path + '?v=' + recoveryVersion), path + ' must retain the current recovery release');
-  }
-  for (const path of ['app.js', 'sync/engine.mjs', 'sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');
-  assert.ok(bootstrap.includes('sync/runtime.mjs?v=' + bootstrapVersion));
-  for (const path of ['sync/runtime.mjs','sync/pending-work.mjs','chore-push-client.mjs','cloud-auth.css']) assert.ok(worker.includes(path + '?v=' + bootstrapVersion));
+  const householdVersion = 'household-person-release-v1', signoutVersion = 'signout-release-v1', recoveryVersion = 'sync-running-recovery-v1';
+  assert.ok(html.includes('app-bootstrap.mjs?v=' + householdVersion));
+  assert.ok(bootstrap.includes('cloud-auth.js?v=' + signoutVersion));
+  assert.ok(worker.includes('regula-rustica-notifications-v1-' + signoutVersion + '-' + householdVersion));
+  for (const path of ['app-bootstrap.mjs','app.js','styles.css','form-selector.js','records-relationships.js']) assert.ok(worker.includes(path + '?v=' + householdVersion), path + ' must be available offline');
+  assert.ok(bootstrap.includes('app.js?v=' + householdVersion));
+  for (const path of ['engine.mjs','local-state.mjs']) assert.ok(runtime.includes(path + '?v=' + recoveryVersion), path + ' must retain the current recovery release');
+  for (const path of ['sync/engine.mjs','sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');
+  assert.ok(bootstrap.includes('sync/runtime.mjs?v=' + signoutVersion));
+  for (const path of ['sync/runtime.mjs','sync/pending-work.mjs','chore-push-client.mjs','cloud-auth.css','cloud-auth.js']) assert.ok(worker.includes(path + '?v=' + signoutVersion));
 });
 
 class Element extends EventTarget {

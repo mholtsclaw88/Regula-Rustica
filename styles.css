@@ -154,3 +154,12 @@
 .notification-switch[aria-checked="true"] .notification-switch-thumb { transform:translateX(15px); }
 #choreReminderTest { margin-top:14px; }
 @media(max-width:520px){.notification-option{align-items:flex-start;gap:12px;padding:14px}.notification-switch{margin-top:2px}}
+
+/* Person names and access qualifiers stay visible inside their form fields. */
+#modalFields select[name="personId"] + .rr-selector-trigger,
+#modalFields select[name="rrResponsiblePerson"] + .rr-selector-trigger { min-width: 0; max-width: 100%; min-height: 44px; }
+#modalFields select[name="personId"] + .rr-selector-trigger .rr-selector-value,
+#modalFields select[name="rrResponsiblePerson"] + .rr-selector-trigger .rr-selector-value { white-space: normal; overflow-wrap: anywhere; }
+
+/* Household terminology controls retain comfortable touch targets. */
+#taskAssigneeFilter, #childForm input, #childForm button, #childList button { min-height: 44px; }

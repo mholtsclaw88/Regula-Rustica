@@ -127,7 +127,7 @@
       })
       .sort((a, b) => String(a.displayName || '').localeCompare(String(b.displayName || '')))
       .map(person => ({
-        label: `${person.displayName || 'Unnamed person'}${person.personType === 'child' ? ' (child)' : ''}`,
+        label: `${person.displayName || 'Unnamed person'}${person.personType === 'child' ? ' (no account)' : ''}`,
         value: person.id
       }));
   }

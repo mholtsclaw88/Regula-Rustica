@@ -70,7 +70,7 @@ test('Responsible Person choices include the owner, active invited members, and 
 
   assert.deepEqual(options, [
     { label: 'Alex Keeper', value: 'member' },
-    { label: 'Clare (child)', value: 'child' },
+    { label: 'Clare (no account)', value: 'child' },
     { label: 'Morgan Steward', value: 'owner' }
   ]);
 });
