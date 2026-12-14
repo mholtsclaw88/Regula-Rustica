@@ -17,8 +17,12 @@ test('changed household assets bypass old caches while sign-out and recovery mod
   const [html, bootstrap, runtime, worker] = await Promise.all(['index.html', 'app-bootstrap.mjs', 'sync/runtime.mjs', 'service-worker.js'].map(read));
   const householdVersion = 'household-person-release-v1', signoutVersion = 'signout-release-v1', recoveryVersion = 'sync-running-recovery-v1';
   const onboardingVersion = 'onboarding-focus-release-v1';
-  assert.ok(html.includes('app-bootstrap.mjs?v=' + onboardingVersion));
-  assert.ok(worker.includes('app-bootstrap.mjs?v=' + onboardingVersion));
+  const installationVersion = 'installation-readiness-v1';
+  assert.ok(html.includes('app-bootstrap.mjs?v=' + installationVersion));
+  assert.ok(worker.includes('app-bootstrap.mjs?v=' + installationVersion));
+  for (const file of ['installation-status.mjs', 'installation-status.css']) assert.ok(worker.includes(file + '?v=' + installationVersion));
+  assert.ok(bootstrap.includes('installation-status.mjs?v=' + installationVersion));
+  assert.equal(html.match(/name="regula-offline-cache" content="([^"]+)"/)[1], worker.match(/const CACHE = '([^']+)'/)[1]);
   assert.ok(bootstrap.includes('cloud-auth.js?v=' + signoutVersion));
   assert.ok(worker.includes('regula-rustica-notifications-v1-' + signoutVersion + '-' + householdVersion + '-onboarding-actions-release-v1-' + onboardingVersion));
   for (const path of ['app.js','styles.css','form-selector.js','records-relationships.js']) assert.ok(worker.includes(path + '?v=' + householdVersion), path + ' must be available offline');

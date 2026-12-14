@@ -74,6 +74,7 @@ try {
   await import('./sync/runtime.mjs?v=signout-release-v1');
   await import('./cloud-auth.js?v=signout-release-v1');
   await import('./chore-push-client.mjs?v=signout-release-v1');
+  await import('./installation-status.mjs?v=installation-readiness-v1');
   await Promise.all([
     import('./cellarer-assisted-entry.mjs?v=cyril-dialog-copy-v1'),
     import('./cellarer-receipt-reader.mjs?v=cyril-dialog-copy-v1'),

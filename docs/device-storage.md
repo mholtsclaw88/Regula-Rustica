@@ -1,5 +1,29 @@
 # Device storage and quota recovery
 
+App & Installation observes this window’s launch mode and offline files separately.
+Installation help is conditional and links to official browser instructions; the
+app does not request installation or infer installations elsewhere. Fullscreen
+alone is not an app-launch signal. A connection signal does not verify cloud access.
+
+The offline check sends a bounded read-only MessageChannel request to the current
+activated controller. The worker checks its authoritative required ASSETS in its
+own named CACHE without opening/creating caches. Optional cloud assets do not
+count. The window validates protocol, request, controller identity/state and its
+HTML release metadata before showing success. Changed controllers invalidate the
+observation. Missing files, older workers, timeouts and unavailable browser APIs
+show non-success with a safe Check again action; checks never clear saved data,
+repair caches, unregister workers or reload the page. Ready describes observed
+files only, not permanent retention, installation, backups or cloud availability.
+Browser cleanup can remove offline files. The HTML regula-offline-cache metadata
+must track CACHE on future releases; the cache-alignment unit guard enforces it.
+The module binds nonblocking observers before app-ready and never waits for worker
+control during bootstrap, since that event triggers existing worker registration.
+
+Native installation-status browser tests use isolated synthetic devices and real
+workers/caches, including stopped-origin reload. Injected failures and emulated
+display-mode branches are labeled. Headless branded Windows browser checks prove
+panel behavior only; they do not prove OS installation or iOS installation UX.
+
 The Farm Book, sync state, and safety backups use IndexedDB database
 `regulaRusticaDeviceV1`, object store `values`. Account sessions stay in
 localStorage. JSON schemas and downloaded backup files are unchanged.

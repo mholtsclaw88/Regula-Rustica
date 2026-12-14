@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="housekeeping.css?v=calendar-clearance-v1">
   <link rel="stylesheet" href="cloud-auth.css?v=signout-release-v1">
   <link rel="stylesheet" href="onboarding.css?v=onboarding-focus-release-v1">
+  <link rel="stylesheet" href="installation-status.css?v=installation-readiness-v1">
+  <meta name="regula-offline-cache" content="regula-rustica-notifications-v1-signout-release-v1-household-person-release-v1-onboarding-actions-release-v1-onboarding-focus-release-v1-installation-readiness-v1">
   <title>Regula Rustica</title>
   <script src="housekeeping-data.js?v=today-focus-v1" defer></script>
   <script src="task-foundation.js?v=today-focus-v1" defer></script>
@@ -21,7 +23,7 @@
   <script src="records-relationships.js?v=household-person-release-v1" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=onboarding-focus-release-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=installation-readiness-v1" type="module"></script>
 </head>
 <body>
   <dialog class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -497,7 +499,7 @@
               </button>
               <button class="settings-category-card" type="button" data-settings-category="about">
                 <span class="settings-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></span>
-                <span><strong>App &amp; Installation</strong><small>Offline readiness and install status</small></span><span class="settings-chevron" aria-hidden="true">›</span>
+                <span><strong>App &amp; Installation</strong><small>Offline files and installation help</small></span><span class="settings-chevron" aria-hidden="true">›</span>
               </button>
             </div>
           </section>
@@ -758,8 +760,30 @@
             <div><dt>Application</dt><dd>Regula Rustica</dd></div>
             <div><dt>Version</dt><dd>v5</dd></div>
             <div><dt>Storage</dt><dd>Local-first, with optional Premium Cloud Sync</dd></div>
-            <div><dt>Offline use</dt><dd>Available after the app has been installed or cached</dd></div>
+            <div><dt>Offline use</dt><dd>Check this window’s offline files below before relying on them.</dd></div>
           </dl>
+          <section class="installation-section" aria-labelledby="installationTitle">
+            <h3 id="installationTitle">App &amp; installation</h3>
+            <p id="installationWindowMode">Current window mode is not yet checked.</p>
+            <p class="muted">This describes this window only. You can keep using Regula Rustica in your browser.</p>
+            <details class="installation-help" id="installationHelp">
+              <summary>Installation help</summary>
+              <p>If your browser offers an install or Add to Home Screen option, use its menu and follow its instructions. Options vary by browser and device.</p>
+              <ul>
+                <li><a tabindex="0" href="https://support.google.com/chrome/answer/9658361" target="_blank" rel="noopener noreferrer">Chrome installation help (opens a new tab)</a></li>
+                <li><a tabindex="0" href="https://support.microsoft.com/en-us/edge/install-manage-or-uninstall-apps-in-microsoft-edge" target="_blank" rel="noopener noreferrer">Edge installation help (opens a new tab)</a></li>
+                <li><a tabindex="0" href="https://support.apple.com/en-au/guide/iphone/iph42ab2f3a7/ios" target="_blank" rel="noopener noreferrer">Safari on iPhone help (opens a new tab)</a></li>
+              </ul>
+              <p class="muted">Installing or adding an icon does not confirm that offline files are ready.</p>
+            </details>
+          </section>
+          <section class="installation-section" id="installationStatus" data-state="checking" aria-labelledby="installationOfflineTitle">
+            <h3 id="installationOfflineTitle">Offline files</h3>
+            <p id="installationOfflineStatus" role="status" aria-live="polite" aria-atomic="true">Checking this window’s offline files…</p>
+            <button class="btn secondary" id="installationCheckAgain" type="button">Check again</button>
+            <p class="muted" id="installationConnection">Connection signal is not yet checked.</p>
+            <p class="muted">This checks the app’s offline files, not cloud access or a backup of your Farm Book. Browser cleanup can remove the offline copy. Keep regular backups in Account &amp; Storage → Backup &amp; Restore.</p>
+          </section>
           <p class="settings-about-note">The app remembers so you do not have to.</p>
         </article>
       </div>
