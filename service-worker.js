@@ -1,11 +1,28 @@
-const CACHE = 'regula-rustica-notifications-v1-signout-release-v1-household-person-release-v1-onboarding-actions-release-v1-onboarding-focus-release-v1';
+const CACHE = 'regula-rustica-notifications-v1-signout-release-v1-household-person-release-v1-onboarding-actions-release-v1-onboarding-focus-release-v1-installation-readiness-v1';
 const ASSETS = [
-  './', './index.html', './app-bootstrap.mjs?v=onboarding-focus-release-v1', './device-storage.mjs?v=device-storage-v1', './styles.css?v=household-person-release-v1', './housekeeping.css?v=calendar-clearance-v1', './cloud-auth.css?v=signout-release-v1', './onboarding.css?v=onboarding-focus-release-v1', './housekeeping-data.js?v=today-focus-v1', './task-foundation.js?v=today-focus-v1', './record-documents.js?v=identity-logo-access-v1', './journal-foundation.js?v=journal-consolidation-v3', './form-selector.js?v=household-person-release-v1', './records-relationships.js?v=household-person-release-v1', './ui-refinements.js?v=cyril-record-matching-v1', './ui-refinements-core.js?v=ledger-page-v1', './ledger-receipt-modal.js?v=cyril-receipt-reader-v2', './ledger-allocations.js?v=ledger-api-v2', './ledger-allocation-display.js?v=ledger-api-v2', './cellarer-assisted-entry.mjs?v=cyril-dialog-copy-v1', './cellarer-receipt-reader.mjs?v=cyril-dialog-copy-v1', './cellarer-consult.mjs?v=cyril-dialog-copy-v1', './app.js?v=household-person-release-v1', './onboarding.js?v=onboarding-focus-release-v1', './cloud-auth.js?v=signout-release-v1',
+  './', './index.html', './app-bootstrap.mjs?v=installation-readiness-v1', './device-storage.mjs?v=device-storage-v1', './styles.css?v=household-person-release-v1', './housekeeping.css?v=calendar-clearance-v1', './cloud-auth.css?v=signout-release-v1', './onboarding.css?v=onboarding-focus-release-v1', './housekeeping-data.js?v=today-focus-v1', './task-foundation.js?v=today-focus-v1', './record-documents.js?v=identity-logo-access-v1', './journal-foundation.js?v=journal-consolidation-v3', './form-selector.js?v=household-person-release-v1', './records-relationships.js?v=household-person-release-v1', './ui-refinements.js?v=cyril-record-matching-v1', './ui-refinements-core.js?v=ledger-page-v1', './ledger-receipt-modal.js?v=cyril-receipt-reader-v2', './ledger-allocations.js?v=ledger-api-v2', './ledger-allocation-display.js?v=ledger-api-v2', './cellarer-assisted-entry.mjs?v=cyril-dialog-copy-v1', './cellarer-receipt-reader.mjs?v=cyril-dialog-copy-v1', './cellarer-consult.mjs?v=cyril-dialog-copy-v1', './app.js?v=household-person-release-v1', './onboarding.js?v=onboarding-focus-release-v1', './cloud-auth.js?v=signout-release-v1',
+  './installation-status.mjs?v=installation-readiness-v1', './installation-status.css?v=installation-readiness-v1',
   './cloud-invitations.mjs', './sync/runtime.mjs?v=signout-release-v1', './sync/premium-access.mjs', './sync/pending-work.mjs?v=signout-release-v1', './sync/support-diagnostics.mjs?v=sync-running-recovery-v1', './sync/local-state.mjs?v=sync-running-recovery-v1', './sync/legacy-recovery.mjs', './sync/entities.mjs', './sync/cloud-adapter.mjs', './sync/engine.mjs?v=sync-running-recovery-v1',
   './chore-push-client.mjs?v=signout-release-v1', './chore-push-core.mjs',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png'
 ];
 const OPTIONAL_ASSETS = ['./cloud-runtime-config.js','https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.1/+esm'];
+self.addEventListener('message', event => {
+  const message = event.data, port = event.ports?.[0];
+  if (message?.type !== 'regula-rustica:offline-status:v1' || typeof message.requestId !== 'string' || !port) return;
+  event.waitUntil((async () => {
+    try {
+      // A named read never opens or creates a missing cache. ASSETS remains the
+      // one required-file manifest; optional cloud resources are not readiness.
+      const responses = await Promise.all(ASSETS.map(asset => caches.match(new URL(asset, self.registration.scope).href, { cacheName: CACHE })));
+      const missing = responses.filter(response => !response?.ok).length;
+      port.postMessage({ type: message.type, requestId: message.requestId, cache: CACHE,
+        state: missing ? 'missing' : 'ready', required: ASSETS.length, missing });
+    } catch {
+      port.postMessage({ type: message.type, requestId: message.requestId, cache: CACHE, state: 'unknown' });
+    } finally { port.close(); }
+  })());
+});
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(async cache=>{await cache.addAll(ASSETS);await Promise.all(OPTIONAL_ASSETS.map(asset=>cache.add(asset).catch(()=>null)));}).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

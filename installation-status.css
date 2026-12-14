@@ -1,0 +1,9 @@
+#settingAbout .installation-section { border-top: 1px solid var(--line, #cfc3a7); margin-top: 1rem; padding-top: 1rem; }
+#settingAbout .installation-section h3 { margin: 0 0 .5rem; }
+#settingAbout .installation-section p { line-height: 1.5; overflow-wrap: anywhere; }
+#settingAbout #installationOfflineStatus { font-weight: 600; }
+#settingAbout .installation-help summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; padding: .6rem 0; }
+#settingAbout .installation-help a { display: inline-flex; align-items: center; min-height: 44px; padding: .35rem 0; }
+#settingAbout .installation-help ul { padding-left: 1.25rem; }
+#settingAbout #installationCheckAgain { min-height: 44px; min-width: 44px; }
+#settingAbout .installation-help :is(a, summary):focus-visible { outline: 3px solid var(--green, #274b39); outline-offset: 3px; }

@@ -82,8 +82,10 @@ test('onboarding assets are part of the offline shell', () => {
 test('onboarding cache URLs agree across the document, bootstrap and offline worker', async () => {
   const bootstrap = await read('app-bootstrap.mjs');
   const version = 'onboarding-focus-release-v1';
+  const bootstrapVersion = 'installation-readiness-v1';
   assert.ok(html.includes('onboarding.css?v=' + version));
-  assert.ok(html.includes('app-bootstrap.mjs?v=' + version));
+  assert.ok(html.includes('app-bootstrap.mjs?v=' + bootstrapVersion));
   assert.ok(bootstrap.includes('onboarding.js?v=' + version));
-  for (const asset of ['onboarding.css', 'onboarding.js', 'app-bootstrap.mjs']) assert.ok(worker.includes(asset + '?v=' + version));
+  for (const asset of ['onboarding.css', 'onboarding.js']) assert.ok(worker.includes(asset + '?v=' + version));
+  assert.ok(worker.includes('app-bootstrap.mjs?v=' + bootstrapVersion));
 });
