@@ -81,3 +81,5 @@
 #cloudSignOutPendingList { padding-left: 22px; }
 .sign-out-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .sign-out-actions .btn { min-height: 44px; }
+.cloud-unconfigured-guidance { margin-block: 1rem; }
+#cloudUnconfiguredBackups, #accountCloudNextAction { min-height: 44px; }

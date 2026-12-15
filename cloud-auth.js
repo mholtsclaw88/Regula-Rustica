@@ -32,6 +32,8 @@ const showStatus = (message, isError = false) => {
 const config = window.REGULA_RUSTICA_CLOUD || {};
 
 if (!config.url || !config.publishableKey) {
+  document.querySelector('#cloudAccountIntroduction').textContent = 'Cloud sign-in is unavailable in this copy of Regula Rustica. The person who manages this app must configure its cloud connection.';
+  document.querySelector('#cloudUnconfiguredGuidance').classList.remove('hidden');
   showStatus('Cloud access is not configured. Local records and backups remain fully available.');
 } else {
   initializeCloud().catch(error => showStatus(error.message || 'Cloud access could not start.', true));

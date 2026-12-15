@@ -898,7 +898,8 @@ function renderAccountCloudOverview() {
   let detail = 'An account is optional until you are ready to connect a Homestead.';
   let action = 'Sign in';
   let target = 'accountCloudAccountDetails';
-  if (!configured || authError) { title = 'Cloud access is unavailable'; detail = 'Local records and backups remain available. Review the account details for the error.'; action = authError ? 'Review account' : ''; }
+  if (!configured) { title = 'Cloud access needs app setup'; detail = 'The person who provided this app must configure its cloud connection. You can keep working on this device and download backups.'; action = 'Open backups'; target = 'accountCloudBackupDetails'; }
+  else if (authError) { title = 'Cloud access is unavailable'; detail = 'Local records and backups remain available. Review the account details for the error.'; action = 'Review account'; }
   else if (!context) { title = 'Checking your account…'; detail = 'Your local records remain available.'; action = ''; }
   else if (signedIn && !joined) { title = 'Connect your Homestead'; detail = 'Create one or accept a private invitation before activating Cloud Sync.'; action = 'Continue'; }
   else if (premiumError) { title = 'Premium status could not be checked'; detail = 'Cloud Sync is paused; your changes remain saved on this device.'; action = 'Review plan'; target = 'accountCloudPremiumDetails'; }
@@ -3538,6 +3539,13 @@ $$('[data-account-cloud-open]').forEach(button => button.addEventListener('click
   if (!dialog || dialog.open) return;
   closeAccountCloudDialogs();
   dialog.showModal();
+  if (button.id === 'cloudUnconfiguredBackups') {
+    dialog.addEventListener('close', () => {
+      if (settingsSection !== 'cloud' || !$('#settingCloud').getClientRects().length || $('.account-cloud-dialog[open]')) return;
+      $('#accountCloudAccountDetails').showModal();
+      button.focus({ preventScroll: true });
+    }, { once: true });
+  }
 }));
 $$('[data-account-cloud-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog')?.close()));
 $$('[data-settings-view]').forEach(button => button.addEventListener('click', () => $(`.nav button[data-view="${button.dataset.settingsView}"]`)?.click()));

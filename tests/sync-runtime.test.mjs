@@ -18,19 +18,22 @@ test('changed household assets bypass old caches while sign-out and recovery mod
   const householdVersion = 'household-person-release-v1', signoutVersion = 'signout-release-v1', recoveryVersion = 'sync-running-recovery-v1';
   const onboardingVersion = 'onboarding-focus-release-v1';
   const installationVersion = 'installation-readiness-v1';
-  assert.ok(html.includes('app-bootstrap.mjs?v=' + installationVersion));
-  assert.ok(worker.includes('app-bootstrap.mjs?v=' + installationVersion));
+  const guidanceVersion = 'cloud-guidance-v1';
+  assert.ok(html.includes('app-bootstrap.mjs?v=' + guidanceVersion));
+  assert.ok(worker.includes('app-bootstrap.mjs?v=' + guidanceVersion));
   for (const file of ['installation-status.mjs', 'installation-status.css']) assert.ok(worker.includes(file + '?v=' + installationVersion));
   assert.ok(bootstrap.includes('installation-status.mjs?v=' + installationVersion));
   assert.equal(html.match(/name="regula-offline-cache" content="([^"]+)"/)[1], worker.match(/const CACHE = '([^']+)'/)[1]);
-  assert.ok(bootstrap.includes('cloud-auth.js?v=' + signoutVersion));
+  assert.ok(bootstrap.includes('cloud-auth.js?v=' + guidanceVersion));
   assert.ok(worker.includes('regula-rustica-notifications-v1-' + signoutVersion + '-' + householdVersion + '-onboarding-actions-release-v1-' + onboardingVersion));
-  for (const path of ['app.js','styles.css','form-selector.js','records-relationships.js']) assert.ok(worker.includes(path + '?v=' + householdVersion), path + ' must be available offline');
-  assert.ok(bootstrap.includes('app.js?v=' + householdVersion));
+  for (const path of ['styles.css','form-selector.js','records-relationships.js']) assert.ok(worker.includes(path + '?v=' + householdVersion), path + ' must be available offline');
+  assert.ok(bootstrap.includes('app.js?v=' + guidanceVersion));
+  for (const file of ['app.js','cloud-auth.js','cloud-auth.css']) assert.ok(worker.includes(file + '?v=' + guidanceVersion));
+  assert.ok(html.includes('cloud-auth.css?v=' + guidanceVersion));
   for (const path of ['engine.mjs','local-state.mjs']) assert.ok(runtime.includes(path + '?v=' + recoveryVersion), path + ' must retain the current recovery release');
   for (const path of ['sync/engine.mjs','sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');
   assert.ok(bootstrap.includes('sync/runtime.mjs?v=' + signoutVersion));
-  for (const path of ['sync/runtime.mjs','sync/pending-work.mjs','chore-push-client.mjs','cloud-auth.css','cloud-auth.js']) assert.ok(worker.includes(path + '?v=' + signoutVersion));
+  for (const path of ['sync/runtime.mjs','sync/pending-work.mjs','chore-push-client.mjs']) assert.ok(worker.includes(path + '?v=' + signoutVersion));
 });
 
 class Element extends EventTarget {
