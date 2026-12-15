@@ -10,10 +10,10 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css?v=household-person-release-v1">
   <link rel="stylesheet" href="housekeeping.css?v=calendar-clearance-v1">
-  <link rel="stylesheet" href="cloud-auth.css?v=signout-release-v1">
+  <link rel="stylesheet" href="cloud-auth.css?v=cloud-guidance-v1">
   <link rel="stylesheet" href="onboarding.css?v=onboarding-focus-release-v1">
   <link rel="stylesheet" href="installation-status.css?v=installation-readiness-v1">
-  <meta name="regula-offline-cache" content="regula-rustica-notifications-v1-signout-release-v1-household-person-release-v1-onboarding-actions-release-v1-onboarding-focus-release-v1-installation-readiness-v1">
+  <meta name="regula-offline-cache" content="regula-rustica-notifications-v1-signout-release-v1-household-person-release-v1-onboarding-actions-release-v1-onboarding-focus-release-v1-installation-readiness-v1-cloud-guidance-v1">
   <title>Regula Rustica</title>
   <script src="housekeeping-data.js?v=today-focus-v1" defer></script>
   <script src="task-foundation.js?v=today-focus-v1" defer></script>
@@ -23,7 +23,7 @@
   <script src="records-relationships.js?v=household-person-release-v1" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=installation-readiness-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=cloud-guidance-v1" type="module"></script>
 </head>
 <body>
   <dialog class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -582,7 +582,11 @@
           <div class="account-cloud-next" id="accountCloudNext" aria-live="polite"><div><strong id="accountCloudNextTitle">Checking connection…</strong><p id="accountCloudNextDetail" class="muted">Your records remain available on this device.</p></div><button class="btn primary" id="accountCloudNextAction" data-account-cloud-open="accountCloudAccountDetails" type="button">Continue</button></div>
           <dialog class="account-cloud-dialog" id="accountCloudAccountDetails" aria-labelledby="accountCloudAccountTitle">
           <header class="account-cloud-dialog-head"><h3 id="accountCloudAccountTitle">Account &amp; household</h3><button class="btn secondary" type="button" data-account-cloud-close>Close</button></header>
-          <p class="muted">An account is optional for local work. Sign in to connect a shared Homestead.</p>
+          <p id="cloudAccountIntroduction" class="muted">An account is optional for local work. Sign in to connect a shared Homestead.</p>
+          <div id="cloudUnconfiguredGuidance" class="cloud-unconfigured-guidance hidden">
+            <p class="muted">If you expected cloud access, ask the person who provided this app to check its cloud setup. You can keep working on this device and download backups.</p>
+            <button class="btn secondary" id="cloudUnconfiguredBackups" type="button" data-account-cloud-open="accountCloudBackupDetails">Open backups</button>
+          </div>
           <p id="cloudStatus" class="cloud-status" role="status">Checking cloud configuration…</p>
           <form id="cloudAuthForm" class="form-grid hidden">
             <label>Display name<input id="cloudDisplayName" autocomplete="name"></label>
