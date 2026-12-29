@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const {REGULA_TEST_DATABASE_HOST:host,REGULA_TEST_DATABASE_PORT:port,REGULA_TEST_DATABASE_USER:user,REGULA_TEST_DATABASE_PASSWORD:password,REGULA_TEST_PSQL:psql}=process.env;
+const database=process.env.REGULA_TEST_DATABASE_NAME||'rr_invitation_preview_fixture';
+assert.ok(['127.0.0.1','::1'].includes(host));
+assert.match(port||'',/^\d+$/);assert.ok(Number(port)>0&&Number(port)<=65535);
+assert.match(user||'',/^[a-z_][a-z0-9_]*$/);
+assert.match(database,/^rr_invitation_preview_fixture(?:_[a-z0-9_]+)?$/);
+assert.ok(password);assert.ok(psql);
+const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('PG')));
+const result=spawnSync(psql,['-X','-h',host,'-p',port,'-U',user,'-d',database,'-v','ON_ERROR_STOP=1','-f',fileURLToPath(new URL('./fixtures/yield-unit-compatibility.native.sql',import.meta.url))],{env:{...env,PGPASSWORD:password,PGSSLMODE:'disable',PGCONNECT_TIMEOUT:'5'},encoding:'utf8',timeout:60000,windowsHide:true});
+if(result.stdout)process.stdout.write(result.stdout);if(result.stderr)process.stderr.write(result.stderr);
+if(result.error)throw new Error('Native CHECK fixture failed: '+result.error.code);
+assert.equal(result.status,0,'Native Yield CHECK regression failed');
