@@ -3,7 +3,7 @@ import { SyncEngine } from './engine.mjs?v=sync-running-recovery-v1';
 import { conflictPresentation } from './entities.mjs';
 import { LocalSyncState, syncDiagnosticSummary } from './local-state.mjs?v=sync-running-recovery-v1';
 import { premiumSyncAvailable } from './premium-access.mjs';
-import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from './support-diagnostics.mjs?v=sync-running-recovery-v1';
+import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode, yieldTaskComparison } from './support-diagnostics.mjs?v=yield-task-diagnostics-v1';
 
 import { pendingWorkSnapshot } from './pending-work.mjs?v=signout-release-v1';
 
@@ -48,10 +48,10 @@ const supportSummary = document.querySelector('#syncSupportSummary');
 const supportCopyStatus = document.querySelector('#syncSupportCopyStatus');
 const supportCopyText = document.querySelector('#syncSupportCopyText');
 
-function currentSupportReport() {
+function currentSupportReport(taskComparisons = currentSupportComparisons()) {
   let local;
   try { local = window.RegulaRusticaLocal.read(); } catch { /* A readable report must not depend on the failed local read. */ }
-  return syncSupportReport({ state: state.state, local, context: { session: context?.session, homesteadId: context?.homesteadId, premiumAvailable: premiumSyncAvailable(context), engineConnected: engine !== offlineEngine }, online: navigator.onLine, manual: lastManualAttempt, recoveryPending: recoveryPending(), activity: { actionInProgress, engineRunning: Boolean(engine.running) }, button: { visible: !syncNow.classList.contains('hidden'), disabled: syncNow.disabled } });
+  return syncSupportReport({ state: state.state, local, context: { session: context?.session, homesteadId: context?.homesteadId, premiumAvailable: premiumSyncAvailable(context), engineConnected: engine !== offlineEngine }, online: navigator.onLine, manual: lastManualAttempt, recoveryPending: recoveryPending(), activity: { actionInProgress, engineRunning: Boolean(engine.running) }, button: { visible: !syncNow.classList.contains('hidden'), disabled: syncNow.disabled }, taskComparisons });
 }
 function renderSupportDetails() {
   const report = currentSupportReport();
@@ -59,15 +59,71 @@ function renderSupportDetails() {
   const labels = { running: 'In progress', completed: 'Finished; no changes waiting', completed_waiting: 'Finished checking; changes still need attention', failed: 'Stopped before finishing' };
   supportSummary.textContent = `Loaded app: ${SYNC_SUPPORT_BUILD}. Latest Sync now for this connection: ${result ? labels[result.outcome] : 'Not attempted'}. ${report.connection.online ? 'Online' : 'Offline'} · ${report.waitingCount + report.unresolvedConflicts} needing attention.`;
 }
-supportDetails.addEventListener('toggle', () => { if (supportDetails.open) renderSupportDetails(); });
+supportDetails.addEventListener('toggle', () => { if (supportDetails.open) { renderSupportDetails(); prefetchSupportComparisons(); } });
+let supportComparisonRun = null;
+let supportComparisonCache = null;
+function supportOwner() {
+  return { generation: contextGeneration, client: context?.client, token: context?.session?.access_token, user: context?.session?.user?.id, home: context?.homesteadId };
+}
+function supportOwnerMatches(owner) {
+  return Boolean(owner) && owner.generation === contextGeneration && owner.client === context?.client && owner.token === context?.session?.access_token && owner.user === context?.session?.user?.id && owner.home === context?.homesteadId && owner.home === state.state.homesteadId;
+}
+function supportSnapshotMatches(snapshot) {
+  return state.state.outbox.includes(snapshot.operation) && JSON.stringify(snapshot.operation) === snapshot.bytes;
+}
+function currentSupportComparisons() {
+  const cache = supportComparisonCache;
+  if (!cache || Date.now() >= cache.expires || !supportOwnerMatches(cache.owner)) return [];
+  return cache.results.filter(result => cache.snapshots.some(snapshot => snapshot.operation === result.operation && supportSnapshotMatches(snapshot)));
+}
+async function readSupportComparisons(owner) {
+  if (!supportOwnerMatches(owner) || !owner.token || !owner.user || !navigator.onLine || !premiumSyncAvailable(context) || !cloudConnected()) return null;
+  const operations = state.state.outbox.filter(row => row.table === 'yield_entries').slice(0, 25).filter(row => row.type === 'create' && !row.legacyRecovery && row.homesteadId === owner.home && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.payload?.details?.task_id || ''));
+  const snapshots = operations.map(operation => ({ operation, bytes: JSON.stringify(operation), payload: structuredClone(operation.payload) }));
+  let timer, expired = false;
+  const current = snapshot => !expired && supportOwnerMatches(owner) && supportSnapshotMatches(snapshot);
+  const deadline = new Promise(resolve => { timer = setTimeout(() => { expired = true; resolve(null); }, 3000); });
+  const work = (async () => {
+    try {
+      if (!snapshots.length) return null;
+      const home = await owner.client.from('homesteads').select('id,timezone').eq('id', owner.home).maybeSingle();
+      if (expired || !supportOwnerMatches(owner)) return null;
+      const homestead = !home.error && home.data?.id === owner.home ? home.data : undefined;
+      const active = snapshots.filter(current);
+      if (!active.length) return null;
+      const ids = [...new Set(active.map(snapshot => snapshot.payload.details.task_id))];
+      const response = await owner.client.from('tasks').select('id,homestead_id,deleted_at,record_id,yield_type,due_date,available_from,legacy_routine_type:recurrence_rule->>routineType').in('id', ids).eq('homestead_id', owner.home).is('deleted_at', null);
+      if (expired || !supportOwnerMatches(owner)) return null;
+      const results = [];
+      for (const snapshot of active) {
+        if (!current(snapshot)) continue;
+        const task = !response.error && Array.isArray(response.data) ? response.data.find(row => row.id?.toLowerCase() === snapshot.payload.details.task_id.toLowerCase()) : undefined;
+        results.push({ operation: snapshot.operation, comparison: yieldTaskComparison({ operation: { ...snapshot.operation, payload: snapshot.payload }, task, homestead }) });
+      }
+      return { owner, snapshots, results, expires: Date.now() + 30000 };
+    } catch { return null; }
+  })();
+  try { return await Promise.race([work, deadline]); } finally { clearTimeout(timer); }
+}
+function prefetchSupportComparisons() {
+  if (supportComparisonRun || currentSupportComparisons().length) return;
+  const owner = supportOwner();
+  if (supportOwnerMatches(owner) && navigator.onLine && owner.user && owner.token && state.state.outbox.some(row => row.table === 'yield_entries' && row.type === 'create' && !row.legacyRecovery)) supportCopyStatus.textContent = 'Checking linked Task details. You can copy now, or copy again when the check finishes.';
+  supportComparisonRun = readSupportComparisons(owner).then(cache => {
+    if (!supportOwnerMatches(owner)) return;
+    if (cache) supportComparisonCache = cache;
+    if (supportCopyText.hidden) supportCopyStatus.textContent = cache?.results.length ? 'Linked Task check finished. Copy support details again for the checked results.' : 'Linked Task details are unavailable. You can still copy support details with unknown comparisons.';
+  }).finally(() => { supportComparisonRun = null; });
+}
 document.querySelector('#syncCopySupport').addEventListener('click', async () => {
   renderSupportDetails();
   const text = JSON.stringify(currentSupportReport(), null, 2);
+  prefetchSupportComparisons();
   supportCopyStatus.textContent = ''; supportCopyText.hidden = true;
   try {
     if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
     await navigator.clipboard.writeText(text);
-    supportCopyStatus.textContent = 'Support details copied. Share them only with someone helping you.';
+    supportCopyStatus.textContent = supportComparisonRun && !currentSupportComparisons().length ? 'Support details copied while the linked Task check is pending. Copy again when it finishes.' : 'Support details copied. Share them only with someone helping you.';
   } catch {
     supportCopyText.value = text; supportCopyText.hidden = false;
     supportCopyStatus.textContent = 'Copy is unavailable. Select and copy the details below.';
@@ -346,6 +402,7 @@ function scheduleSync({ retryBlocked = false } = {}) {
 
 async function connect(nextContext) {
   clearTimeout(syncTimer);
+  supportComparisonCache = null;
   const generation = ++contextGeneration;
   lastManualAttempt = null; lastSyncFailure = null; supportCopyText.hidden = true; supportCopyText.value = ''; supportCopyStatus.textContent = '';
   context = nextContext;

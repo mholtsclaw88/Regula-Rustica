@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { syncSupportReport, supportErrorCode, yieldRepairReason } from '../sync/support-diagnostics.mjs';
+import { syncSupportReport, supportErrorCode, yieldRepairReason, yieldTaskComparison } from '../sync/support-diagnostics.mjs';
 function fixture() {
   const op = { table: 'yield_entries', type: 'create', localId: 'yield-secret', homesteadId: 'home-secret', status: 'blocked', attempts: 1, lastErrorCode: '23503', payload: { task_id: 'task-secret', details: { task_id: 'task-secret', notes: 'private-notes' }, quantity: 17 } };
   const local = { yieldEntries: [{ id: op.localId, taskId: 'task-secret' }], tasks: [{ id: 'task-secret' }] };
@@ -65,4 +65,43 @@ test('unbound setup is compatible while a disconnected engine is never ready', (
   assert.equal(syncSupportReport(input).syncNow.prerequisite,'SETUP_NEEDED');
   input.state.initialSyncCompleted=true;input.state.homesteadId='synthetic';input.context.engineConnected=false;
   assert.equal(syncSupportReport(input).syncNow.prerequisite,'DISCONNECTED');
+});
+
+function comparisonFixture() {
+ const id=crypto.randomUUID(),home=crypto.randomUUID(),record=crypto.randomUUID();
+ return {operation:{table:'yield_entries',type:'create',homesteadId:home,payload:{task_id:id,details:{task_id:id},record_id:record,yield_type:'milk',occurred_at:'2026-12-20T11:00:00Z'}},task:{id,homestead_id:home,deleted_at:null,record_id:record,yield_type:'milk',legacy_routine_type:null,due_date:'2026-12-20',available_from:null},homestead:{id:home,timezone:'America/New_York'}};
+}
+test('fresh diagnostic compares only server-effective CREATE context and preserves all inputs',()=>{
+ const h=comparisonFixture(),before=JSON.stringify(h),r=yieldTaskComparison(h);
+ assert.equal(r.taskComparisonBasis,'FRESH_CANONICAL');for(const k of ['taskReferencesAgree','serverEffectiveCreateTaskMatchesCanonical','recordMatch','yieldTypeMatch','workDateMatch'])assert.equal(r[k],'MATCH');
+ assert.equal(JSON.stringify(h),before);
+ h.operation.payload.task_id=crypto.randomUUID();assert.equal(yieldTaskComparison(h).taskReferencesAgree,'MISMATCH');assert.equal(yieldTaskComparison(h).serverEffectiveCreateTaskMatchesCanonical,'MATCH');
+ for(const [field,value,result]of [['record_id',crypto.randomUUID(),'recordMatch'],['yield_type','eggs','yieldTypeMatch'],['due_date','2026-12-21','workDateMatch']]){const x=structuredClone(h);x.task[field]=value;assert.equal(yieldTaskComparison(x)[result],'MISMATCH');}
+});
+test('server timezone is never inferred from device, absent fields or errors',()=>{
+ const h=comparisonFixture();delete h.homestead.timezone;assert.equal(yieldTaskComparison(h).workDateMatch,'UNKNOWN');assert.equal(yieldTaskComparison(h).workDateBasis,'UNKNOWN_SERVER_TIMEZONE');
+ h.homestead.timezone=null;assert.equal(yieldTaskComparison(h).workDateMatch,'MATCH');
+ h.homestead.timezone='PRIVATE invalid zone';assert.equal(yieldTaskComparison(h).workDateMatch,'UNKNOWN');
+ h.homestead.timezone='Asia/Tokyo';h.operation.payload.occurred_at='2026-12-20T23:00:00Z';assert.equal(yieldTaskComparison(h).workDateMatch,'MISMATCH');
+ delete h.task.available_from;assert.equal(yieldTaskComparison(h).workDateMatch,'UNKNOWN');
+});
+test('unsupported routes, missing, foreign, deleted or malformed Task metadata fail closed',()=>{
+ for(const mutate of [h=>{h.operation.legacyRecovery={};},h=>{h.operation.type='update';},h=>{h.task.id=12;},h=>{h.task.deleted_at='private';},h=>{h.task.homestead_id='foreign';},h=>{h.operation.payload.details.task_id='bad';}]){const h=comparisonFixture();mutate(h);assert.equal(yieldTaskComparison(h).taskComparisonBasis,'UNKNOWN');}
+});
+test('report comparison output is a strict enum allowlist without metadata or arbitrary injected values',()=>{
+ const h=comparisonFixture(),state={outbox:[h.operation]},comparison=yieldTaskComparison(h);comparison.private='PRIVATE';comparison.recordMatch='PRIVATE';
+ const report=syncSupportReport({state,taskComparisons:[{operation:h.operation,comparison}]});
+ assert.equal(report.yieldChanges[0].recordMatch,'UNKNOWN');assert.doesNotMatch(JSON.stringify(report),/PRIVATE|timezone|2026-12-20|record_id|occurred_at/);
+});
+test('malformed/noncanonical instants and missing fields never become a guessed date match',()=>{
+ for(const value of ['2026-02-31T11:00:00Z','2026-12-20 11:00:00Z','2026-12-20T24:00:00Z','2026-12-20T11:00:00','PRIVATE','2026-12-20T11:00:60Z']){const h=comparisonFixture();h.operation.payload.occurred_at=value;const result=yieldTaskComparison(h);assert.equal(result.workDateMatch,'UNKNOWN',value);assert.equal(result.workDateBasis,'UNKNOWN_INPUT');}
+ const h=comparisonFixture();h.task.due_date=null;h.task.available_from=null;assert.equal(yieldTaskComparison(h).workDateMatch,'MISMATCH');
+ delete h.task.yield_type;assert.equal(yieldTaskComparison(h).yieldTypeMatch,'UNKNOWN');
+ h.task.record_id={PRIVATE:true};assert.equal(yieldTaskComparison(h).recordMatch,'UNKNOWN');
+});
+test('legacy fallback type and explicit timezone offsets follow the documented server inputs',()=>{
+ const h=comparisonFixture();h.task.yield_type=null;h.task.legacy_routine_type='milk_morning';assert.equal(yieldTaskComparison(h).yieldTypeMatch,'MATCH');
+ h.operation.payload.occurred_at='2026-12-20T06:00:00-05:00';assert.equal(yieldTaskComparison(h).workDateMatch,'MATCH');
+ h.task.legacy_routine_type='egg_collection';assert.equal(yieldTaskComparison(h).yieldTypeMatch,'MISMATCH');
+ h.task.record_id=h.task.record_id.toUpperCase();assert.equal(yieldTaskComparison(h).recordMatch,'MATCH');
 });

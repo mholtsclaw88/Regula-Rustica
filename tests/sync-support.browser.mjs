@@ -17,8 +17,10 @@ let browser;
 async function ready(page) { await page.waitForFunction(() => window.RegulaRusticaLocal && window.RegulaRusticaSync && !document.querySelector('.device-storage-startup')); }
 async function capture(page, state) {
   if (!directory) return;
+  if (process.env.SYNC_SUPPORT_CAPTURE_STATES && !process.env.SYNC_SUPPORT_CAPTURE_STATES.split(',').includes(state)) return;
   await mkdir(directory, { recursive: true });
   for (const width of [360,390,1440]) {
+    if (state === 'diagnostic-pending' && width !== 360) continue;
     await page.setViewportSize({width,height:844});
     await page.locator('#syncCopySupport').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -59,9 +61,20 @@ try {
   await page.reload(); await ready(page);
   assert.equal(await page.evaluate(() => JSON.parse(window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1')).outbox[0].lastErrorCode), '23503');
   const connectFixture = original => {
-    window.yieldFixture = { calls: [] }; window.supportFixture={mode:'reject',copied:null,denyCopy:false}; Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(text){if(window.supportFixture.denyCopy)throw Error('Synthetic clipboard denial');window.supportFixture.copied=text;}}});
+    window.yieldFixture = { calls: [] }; window.supportFixture={mode:'reject',copied:null,denyCopy:false,diagnosticReads:[],holdDiagnosticHome:true}; Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async writeText(text){if(window.supportFixture.denyCopy)throw Error('Synthetic clipboard denial');window.supportFixture.copied=text;}}});
     const client = {
-      from() { const query = { select() { return this; }, eq() { return this; }, is() { return this; }, or() { return this; }, order() { return this; }, limit() { return this; }, then(resolve, reject) { window.supportFixture.reads=(window.supportFixture.reads||0)+1; if(window.supportFixture.holdPull){window.supportFixture.holdPull=false;return new Promise(done=>{window.releaseSupportPull=()=>done({data:null,error:{code:'FETCH',message:'PRIVATE old-context connection failure'}});}).then(resolve,reject);}return Promise.resolve({ data: [], count: 0, error: null }).then(resolve, reject); } }; return query; },
+      from(table) {
+        let fields;const filters=[];
+        const diagnostic = async()=>{
+          window.supportFixture.diagnosticReads.push({table,fields,filters});
+          if(table==='homesteads'){
+            if(window.supportFixture.holdDiagnosticHome)await new Promise(resolve=>{window.releaseDiagnosticHome=resolve;});
+            return{data:{id:original.homestead,timezone:'America/New_York'},error:null};
+          }
+          return{data:[{id:original.operation.payload.details.task_id,homestead_id:original.homestead,deleted_at:null,record_id:original.operation.payload.record_id,yield_type:'milk',legacy_routine_type:null,due_date:'2026-10-02',available_from:null}],error:null};
+        };
+        const query = { select(value) { fields=value;return this; }, eq(...args) {filters.push(['eq',...args]);return this;}, in(...args){filters.push(['in',...args]);return this;}, is(...args) {filters.push(['is',...args]);return this;}, or() { return this; }, order() { return this; }, limit() { return this; }, maybeSingle(){return diagnostic();}, then(resolve, reject) { if(fields?.includes('legacy_routine_type:'))return diagnostic().then(resolve,reject);window.supportFixture.reads=(window.supportFixture.reads||0)+1; if(window.supportFixture.holdPull){window.supportFixture.holdPull=false;return new Promise(done=>{window.releaseSupportPull=()=>done({data:null,error:{code:'FETCH',message:'PRIVATE old-context connection failure'}});}).then(resolve,reject);}return Promise.resolve({ data: [], count: 0, error: null }).then(resolve, reject); } }; return query;
+      },
       async rpc(name, args) {
         window.yieldFixture.calls.push({ name, args }); if(window.supportFixture.mode==='reject')return {data:null,error:{code:'23503',message:'Task belongs to another Homestead'}}; if(window.supportFixture.mode==='conflict')return {data:{status:'conflict',row:{...args.operation_payload,id:args.target_id,homestead_id:original.homestead,version:4}},error:null};
         if (name !== 'apply_housekeeping_sync_operation' || args.target_table !== 'yield_entries') throw Error('Unexpected synthetic cloud mutation');
@@ -104,7 +117,7 @@ try {
   await page.locator('#syncNow').waitFor({ state: 'visible' }); await page.waitForFunction(() => !document.querySelector('#syncNow').disabled && document.querySelector('#syncConflicts').textContent.includes('23503'));
   const summary=page.locator('#syncSupportDetails > summary');
   await summary.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('#syncSupportDetails').open);
-  assert.match(await page.locator('#syncSupportSummary').textContent(),/sync-running-recovery-v1.*Not attempted/);
+  assert.match(await page.locator('#syncSupportSummary').textContent(),/yield-task-diagnostics-v1.*Not attempted/);
   await capture(page,'retained-rejection');
   const copy=async()=>{await page.locator('#syncCopySupport').click();return JSON.parse(await page.evaluate(()=>window.supportFixture.copied));};
   const first=await copy();assert.equal(first.yieldChanges[0].taskLinkCheck,'PROVEN_CANONICAL_TASK_CHANGE');
@@ -116,6 +129,28 @@ try {
   const idle = await copy();
   assert.equal(idle.activity.actionInProgress,false); assert.equal(idle.activity.engineRunning,false);
   assert.equal(idle.yieldChanges[0].attempts,1); assert.equal(await page.evaluate(()=>window.yieldFixture.calls.length),0);
+  // The new diagnostic consumes only protected reads; preserve every durable
+  // key, local working copy, queued request and separately stored attachment.
+  await page.waitForFunction(() => window.supportAttachmentFixture.result !== null);
+  const attachmentId=await page.evaluate(async()=>{
+    const id=crypto.randomUUID();await window.RegulaRusticaDocuments.saveLocal(new File([new Uint8Array([0,10,128,255,37,80,68,70])],'synthetic-diagnostic.pdf',{type:'application/pdf'}),{attachmentId:id,recordId:crypto.randomUUID()});return id;
+  });
+  const snapshotPreservedBytes=async()=>page.evaluate(async id=>({durable:[...(await window.RegulaRusticaStorage.backend.readAll())].sort(([a],[b])=>a.localeCompare(b)),local:JSON.stringify(window.RegulaRusticaLocal.read()),attachment:[...new Uint8Array(await(await window.RegulaRusticaDocuments.readLocal(id)).blob.arrayBuffer())],calls:window.yieldFixture.calls.length}),attachmentId);
+  const diagnosticBefore=await snapshotPreservedBytes();
+  const firstGesture=await page.evaluate(()=>{window.supportFixture.copied=null;document.querySelector('#syncCopySupport').click();return{immediate:Boolean(window.supportFixture.copied),report:JSON.parse(window.supportFixture.copied),reads:window.supportFixture.diagnosticReads.length};});
+  assert.equal(firstGesture.immediate,true,'clipboard invoked in the click gesture before any await');assert.equal(firstGesture.report.yieldChanges[0].taskComparisonBasis,'UNKNOWN');assert.equal(firstGesture.reads,1);
+  assert.match(await page.locator('#syncSupportCopyStatus').textContent(),/pending/);
+  await capture(page,'diagnostic-pending');
+  await page.evaluate(()=>{window.supportFixture.holdDiagnosticHome=false;window.releaseDiagnosticHome();});
+  await page.waitForFunction(()=>document.querySelector('#syncSupportCopyStatus').textContent.includes('Linked Task check finished'));
+  const checked=await copy();assert.equal(checked.yieldChanges[0].taskComparisonBasis,'FRESH_CANONICAL');assert.equal(checked.yieldChanges[0].recordMatch,'MATCH');assert.equal(checked.yieldChanges[0].yieldTypeMatch,'MATCH');assert.equal(checked.yieldChanges[0].workDateMatch,'MISMATCH');
+  assert.equal(checked.yieldChanges[0].serverEffectiveCreateTaskMatchesCanonical,'MATCH');assert.equal(checked.yieldChanges[0].taskReferencesAgree,'MATCH');
+  await copy();assert.equal(await page.evaluate(()=>window.supportFixture.diagnosticReads.length),2,'duplicate clicks reuse the bounded read result');
+  assert.deepEqual(await snapshotPreservedBytes(),diagnosticBefore);
+  const queries=await page.evaluate(()=>window.supportFixture.diagnosticReads);
+  assert.deepEqual(queries.map(q=>q.table),['homesteads','tasks']);assert.equal(queries[0].fields,'id,timezone');assert.ok(queries[1].fields.includes('legacy_routine_type:recurrence_rule->>routineType'));assert.ok(queries[1].filters.some(f=>f[0]==='in'&&f[1]==='id'&&f[2].length===1));
+  for(const secret of [original.homestead,original.canonical,original.operation.payload.record_id,original.operation.payload.details.task_id,'America/New_York','Synthetic production','synthetic-session'])assert.equal(JSON.stringify(checked).includes(secret),false);
+  await capture(page,'diagnostic-checked');
   const before=await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1'));
   await page.waitForFunction(() => window.supportAttachmentFixture.result !== null);
   assert.deepEqual(await page.evaluate(() => window.supportAttachmentFixture.result), { synced: 0, failed: 0 });
