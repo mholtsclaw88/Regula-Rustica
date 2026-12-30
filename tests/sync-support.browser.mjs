@@ -21,7 +21,16 @@ async function capture(page, state) {
   await mkdir(directory, { recursive: true });
   for (const width of [360,390,1440]) {
     if (state === 'diagnostic-pending' && width !== 360) continue;
+    if (['private-no-schedule','private-unavailable'].includes(state) && width !== 360) continue;
+    if (state === 'copy-support-result' && width !== 390) continue;
     await page.setViewportSize({width,height:844});
+    if (state.startsWith('private-')) {
+      await page.locator('#syncPrivateDateReview').evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      const controls=await page.locator('#syncPrivateDateRows').evaluate(element=>{const r=element.getBoundingClientRect(),header=document.querySelector('.account-cloud-dialog-head').getBoundingClientRect();return{selector:'#syncPrivateDateRows',bounds:r.toJSON(),clear:r.top>=header.bottom&&r.bottom<=innerHeight,hit:element.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))||document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===element};});
+      assert.ok(controls.clear&&controls.hit,JSON.stringify({state,width,controls}));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      const file=directory+'/'+engine+'-'+state+'-'+width+'.png';await page.screenshot({path:file,animations:'disabled'});screenshots.push({path:file,state,width,controls:[controls]});continue;
+    }
     await page.locator('#syncCopySupport').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const controls=await page.evaluate(()=>['#syncCopySupport','#syncSupportDetails > summary'].map(selector=>{
@@ -71,7 +80,7 @@ try {
             if(window.supportFixture.holdDiagnosticHome)await new Promise(resolve=>{window.releaseDiagnosticHome=resolve;});
             return{data:{id:original.homestead,timezone:'America/New_York'},error:null};
           }
-          return{data:[{id:original.operation.payload.details.task_id,homestead_id:original.homestead,deleted_at:null,record_id:original.operation.payload.record_id,yield_type:'milk',legacy_routine_type:null,due_date:'2026-10-02',available_from:null}],error:null};
+          return{data:[{id:original.operation.payload.details.task_id,homestead_id:original.homestead,deleted_at:null,record_id:original.operation.payload.record_id,yield_type:'milk',legacy_routine_type:null,due_date:Object.hasOwn(window.supportFixture,'diagnosticTaskDue')?window.supportFixture.diagnosticTaskDue:'2026-10-02',available_from:null}],error:window.supportFixture.diagnosticTaskError?{message:'PRIVATE task failure'}:null};
         };
         const query = { select(value) { fields=value;return this; }, eq(...args) {filters.push(['eq',...args]);return this;}, in(...args){filters.push(['in',...args]);return this;}, is(...args) {filters.push(['is',...args]);return this;}, or() { return this; }, order() { return this; }, limit() { return this; }, maybeSingle(){return diagnostic();}, then(resolve, reject) { if(fields?.includes('legacy_routine_type:'))return diagnostic().then(resolve,reject);window.supportFixture.reads=(window.supportFixture.reads||0)+1; if(window.supportFixture.holdPull){window.supportFixture.holdPull=false;return new Promise(done=>{window.releaseSupportPull=()=>done({data:null,error:{code:'FETCH',message:'PRIVATE old-context connection failure'}});}).then(resolve,reject);}return Promise.resolve({ data: [], count: 0, error: null }).then(resolve, reject); } }; return query;
       },
@@ -117,7 +126,7 @@ try {
   await page.locator('#syncNow').waitFor({ state: 'visible' }); await page.waitForFunction(() => !document.querySelector('#syncNow').disabled && document.querySelector('#syncConflicts').textContent.includes('23503'));
   const summary=page.locator('#syncSupportDetails > summary');
   await summary.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('#syncSupportDetails').open);
-  assert.match(await page.locator('#syncSupportSummary').textContent(),/yield-task-diagnostics-v1.*Not attempted/);
+  assert.match(await page.locator('#syncSupportSummary').textContent(),/yield-date-review-v1.*Not attempted/);
   await capture(page,'retained-rejection');
   const copy=async()=>{await page.locator('#syncCopySupport').click();return JSON.parse(await page.evaluate(()=>window.supportFixture.copied));};
   const first=await copy();assert.equal(first.yieldChanges[0].taskLinkCheck,'PROVEN_CANONICAL_TASK_CHANGE');
@@ -150,7 +159,17 @@ try {
   const queries=await page.evaluate(()=>window.supportFixture.diagnosticReads);
   assert.deepEqual(queries.map(q=>q.table),['homesteads','tasks']);assert.equal(queries[0].fields,'id,timezone');assert.ok(queries[1].fields.includes('legacy_routine_type:recurrence_rule->>routineType'));assert.ok(queries[1].filters.some(f=>f[0]==='in'&&f[1]==='id'&&f[2].length===1));
   for(const secret of [original.homestead,original.canonical,original.operation.payload.record_id,original.operation.payload.details.task_id,'America/New_York','Synthetic production','synthetic-session'])assert.equal(JSON.stringify(checked).includes(secret),false);
-  await capture(page,'diagnostic-checked');
+  const privatePanel=page.locator('#syncPrivateDateReview');await privatePanel.waitFor({state:'visible'});assert.match(await privatePanel.textContent(),/2026-10-01/);assert.match(await privatePanel.textContent(),/2026-10-02/);
+  assert.doesNotMatch(JSON.stringify(checked),/2026-10-01|2026-10-02/);assert.equal(await privatePanel.locator('button,a,input,select').count(),0);
+  await capture(page,'private-dates');
+  await page.evaluate(()=>{window.supportFixture.denyCopy=true;});await page.locator('#syncCopySupport').click();await page.waitForFunction(()=>!document.querySelector('#syncSupportCopyText').hidden);
+  assert.doesNotMatch(await page.locator('#syncSupportCopyText').inputValue(),/2026-10-01|2026-10-02|America\/New_York|PRIVATE/);assert.match(await privatePanel.textContent(),/2026-10-01/);assert.deepEqual(await snapshotPreservedBytes(),diagnosticBefore);
+  await page.evaluate(()=>{window.supportFixture.denyCopy=false;});await copy();
+  const reopenPrivate=async()=>{await page.evaluate(()=>{const details=document.querySelector('#syncSupportDetails');details.open=false;details.dispatchEvent(new Event('toggle'));});assert.equal(await page.locator('#syncPrivateDateRows').textContent(),'');await page.evaluate(()=>{const details=document.querySelector('#syncSupportDetails');details.open=true;details.dispatchEvent(new Event('toggle'));});await page.waitForFunction(()=>document.querySelector('#syncSupportCopyStatus').textContent.includes('Linked Task check finished'));};
+  await page.evaluate(()=>{window.supportFixture.diagnosticTaskDue=null;});await reopenPrivate();assert.match(await privatePanel.textContent(),/No scheduled day/);assert.doesNotMatch(await privatePanel.textContent(),/Today/);await capture(page,'private-no-schedule');
+  const noScheduleCopy=await copy();assert.doesNotMatch(JSON.stringify(noScheduleCopy),/2026-10-01|No scheduled day/);
+  await page.evaluate(()=>{window.supportFixture.diagnosticTaskError=true;});await reopenPrivate();assert.match(await privatePanel.textContent(),/Unavailable/);assert.doesNotMatch(await privatePanel.textContent(),/2026-10-01|2026-10-02|No scheduled day/);await capture(page,'private-unavailable');
+  assert.deepEqual(await snapshotPreservedBytes(),diagnosticBefore);
   const before=await page.evaluate(()=>window.RegulaRusticaStorage.getItem('regulaRusticaSyncV1'));
   await page.waitForFunction(() => window.supportAttachmentFixture.result !== null);
   assert.deepEqual(await page.evaluate(() => window.supportAttachmentFixture.result), { synced: 0, failed: 0 });

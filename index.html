@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="cloud-auth.css?v=cloud-guidance-v1">
   <link rel="stylesheet" href="onboarding.css?v=onboarding-focus-release-v1">
   <link rel="stylesheet" href="installation-status.css?v=installation-readiness-v1">
-  <meta name="regula-offline-cache" content="regula-rustica-notifications-v1-signout-release-v1-household-person-release-v1-onboarding-actions-release-v1-onboarding-focus-release-v1-installation-readiness-v1-cloud-guidance-v1-yield-task-diagnostics-v1">
+  <meta name="regula-offline-cache" content="regula-rustica-notifications-v1-signout-release-v1-household-person-release-v1-onboarding-actions-release-v1-onboarding-focus-release-v1-installation-readiness-v1-cloud-guidance-v1-yield-date-review-v1">
   <title>Regula Rustica</title>
   <script src="housekeeping-data.js?v=today-focus-v1" defer></script>
   <script src="task-foundation.js?v=today-focus-v1" defer></script>
@@ -23,7 +23,7 @@
   <script src="records-relationships.js?v=household-person-release-v1" defer></script>
   <script src="ledger-allocation-display.js?v=ledger-api-v2" defer></script>
   <script src="cloud-runtime-config.js" defer onerror="this.remove()"></script>
-  <script src="app-bootstrap.mjs?v=yield-task-diagnostics-v1" type="module"></script>
+  <script src="app-bootstrap.mjs?v=yield-date-review-v1" type="module"></script>
 </head>
 <body>
   <dialog class="onboarding-shell hidden" id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
@@ -722,6 +722,12 @@
                 <button class="btn secondary" id="syncCopySupport" type="button">Copy support details</button>
                 <p id="syncSupportCopyStatus" class="muted" role="status"></p>
                 <textarea id="syncSupportCopyText" aria-label="Support details to select and copy" readonly hidden></textarea>
+                <section id="syncPrivateDateReview" class="sync-conflict" aria-label="Private pending Yield date review" hidden>
+                  <h4>Dates for this pending Yield</h4>
+                  <p class="muted">These are the pending request and current Task dates. They do not establish the original scheduled day or which day you intended. No changes have been made. These dates stay on this device and are not included in Copy support details. You do not need to share them.</p>
+                  <p id="syncPrivateDateStatus" class="muted" role="status"></p>
+                  <div id="syncPrivateDateRows" class="form-grid"></div>
+                </section>
               </div>
             </details>
             <details class="hidden" id="syncRecovery">

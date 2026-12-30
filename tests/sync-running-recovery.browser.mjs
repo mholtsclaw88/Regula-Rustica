@@ -92,7 +92,7 @@ try {
  await page.locator('#syncNow').focus();await page.keyboard.press('Enter');
  await page.waitForFunction(()=>!document.querySelector('#syncNow').disabled&&window.RegulaRusticaSync.getStatus().label==='Synced');
  const recovered=await copyReport();assert.equal(recovered.lastManualAttempt.outcome,'completed');assert.equal(recovered.activity.engineRunning,false);assert.equal(recovered.waitingCount,0);assert.equal(recovered.unresolvedConflicts,0);
- assert.match(await page.locator('#syncSupportSummary').textContent(),/yield-task-diagnostics-v1.*Finished; no changes waiting/);
+ assert.match(await page.locator('#syncSupportSummary').textContent(),/yield-date-review-v1.*Finished; no changes waiting/);
  assert.equal(await page.locator('#syncLatestAttempt').isVisible(),false);
  const calls=await page.evaluate(()=>window.retryFixture.calls);assert.equal(calls.length,1);assert.equal(calls[0].name,'apply_document_sync_operation');assert.equal(calls[0].args.operation_key,original.state.outbox[0].idempotencyKey);assert.deepEqual(calls[0].args.operation_payload,original.state.outbox[0].payload);assert.equal(calls[0].durable.id,original.state.outbox[0].id);assert.equal(calls[0].args.target_id,original.state.outbox[0].rowId);
  assert.equal(await page.evaluate(()=>window.retryFixture.marker),documentMarker,'retry must use the same live document');
