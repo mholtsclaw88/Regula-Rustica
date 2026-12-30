@@ -71,7 +71,7 @@ try {
   await loadScript('onboarding.js?v=onboarding-focus-release-v1');
   await loadScript('ui-refinements.js?v=cyril-record-matching-v1');
   // Register sync listeners before authentication can publish a cloud context.
-  await import('./sync/runtime.mjs?v=signout-release-v1');
+  await import('./sync/runtime.mjs?v=yield-task-diagnostics-v1');
   await import('./cloud-auth.js?v=cloud-guidance-v1');
   await import('./chore-push-client.mjs?v=signout-release-v1');
   await import('./installation-status.mjs?v=installation-readiness-v1');

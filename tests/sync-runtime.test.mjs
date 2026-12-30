@@ -6,7 +6,7 @@ import { SyncEngine } from '../sync/engine.mjs';
 import { LocalSyncState, SYNC_STORAGE_KEYS, syncDiagnosticSummary } from '../sync/local-state.mjs';
 import { DOMAIN_ORDER, conflictPresentation } from '../sync/entities.mjs';
 import { premiumSyncAvailable } from '../sync/premium-access.mjs';
-import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode } from '../sync/support-diagnostics.mjs';
+import { SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode, yieldTaskComparison } from '../sync/support-diagnostics.mjs';
 import { pendingWorkSnapshot } from '../sync/pending-work.mjs';
 
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
@@ -19,8 +19,8 @@ test('changed household assets bypass old caches while sign-out and recovery mod
   const onboardingVersion = 'onboarding-focus-release-v1';
   const installationVersion = 'installation-readiness-v1';
   const guidanceVersion = 'cloud-guidance-v1';
-  assert.ok(html.includes('app-bootstrap.mjs?v=' + guidanceVersion));
-  assert.ok(worker.includes('app-bootstrap.mjs?v=' + guidanceVersion));
+  assert.ok(html.includes('app-bootstrap.mjs?v=yield-task-diagnostics-v1'));
+  assert.ok(worker.includes('app-bootstrap.mjs?v=yield-task-diagnostics-v1'));
   for (const file of ['installation-status.mjs', 'installation-status.css']) assert.ok(worker.includes(file + '?v=' + installationVersion));
   assert.ok(bootstrap.includes('installation-status.mjs?v=' + installationVersion));
   assert.equal(html.match(/name="regula-offline-cache" content="([^"]+)"/)[1], worker.match(/const CACHE = '([^']+)'/)[1]);
@@ -32,8 +32,8 @@ test('changed household assets bypass old caches while sign-out and recovery mod
   assert.ok(html.includes('cloud-auth.css?v=' + guidanceVersion));
   for (const path of ['engine.mjs','local-state.mjs']) assert.ok(runtime.includes(path + '?v=' + recoveryVersion), path + ' must retain the current recovery release');
   for (const path of ['sync/engine.mjs','sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');
-  assert.ok(bootstrap.includes('sync/runtime.mjs?v=' + signoutVersion));
-  for (const path of ['sync/runtime.mjs','sync/pending-work.mjs','chore-push-client.mjs']) assert.ok(worker.includes(path + '?v=' + signoutVersion));
+  assert.ok(bootstrap.includes('sync/runtime.mjs?v=yield-task-diagnostics-v1'));
+  for (const path of ['sync/pending-work.mjs','chore-push-client.mjs']) assert.ok(worker.includes(path + '?v=' + signoutVersion));
 });
 
 class Element extends EventTarget {
@@ -107,7 +107,7 @@ async function runtime({ edits = false, online = true, premium = true, failDownl
     SyncEngine, conflictPresentation, premiumSyncAvailable,
     LocalSyncState: class extends LocalSyncState { constructor() { super(storage); } },
     SupabaseSyncAdapter: class { constructor(client) { return client; } },
-    syncDiagnosticSummary, SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode, pendingWorkSnapshot,
+    syncDiagnosticSummary, SYNC_SUPPORT_BUILD, syncSupportReport, supportErrorCode, yieldTaskComparison, pendingWorkSnapshot,
     setInterval: () => {}, clearTimeout: id => timers.delete(id),
     setTimeout: callback => { const id = {}; timers.set(id, callback); return id; }
   });
@@ -249,4 +249,65 @@ test('pending-work runtime query fails safe for unreadable or malformed native m
  const fixture=await runtime({normal:true});fixture.window.RegulaRusticaStorage={getItem:()=>'{bad',dirty:new Map([['retained','bytes']])};
  const result=fixture.window.RegulaRusticaSync.getPendingWork();assert.equal(result.unknown,true);assert.equal(result.uncommitted,true);
  fixture.window.RegulaRusticaStorage={getItem:()=>{throw Error('unreadable');}};assert.equal(fixture.window.RegulaRusticaSync.getPendingWork().unknown,true);
+});
+
+async function diagnosticRuntime({hold=null,homeError=false,taskError=false,timezone='America/New_York'}={}) {
+ const h=await runtime({normal:true}),id=crypto.randomUUID(),record=crypto.randomUUID();
+ h.context.session.user={id:'synthetic-diagnostic-user'};
+ const op=vm.runInContext('state',h.sandbox).enqueue({table:'yield_entries',type:'create',localId:crypto.randomUUID(),payload:{task_id:id,details:{task_id:id},record_id:record,yield_type:'milk',occurred_at:'2026-12-20T11:00:00Z'}});
+ const task={id,homestead_id:h.homestead,deleted_at:null,record_id:record,yield_type:'milk',legacy_routine_type:null,due_date:'2026-12-20',available_from:null};
+ const calls=[],waiters=[];
+ h.cloud.from=table=>{
+  const call={table,filters:[]};let promise;
+  const execute=()=>promise||=(async()=>{calls.push(call);if(hold===table)await new Promise(resolve=>waiters.push(resolve));return table==='homesteads'?{data:{id:h.homestead,timezone},error:homeError?{message:'PRIVATE home error'}:null}:{data:[task],error:taskError?{message:'PRIVATE task error'}:null};})();
+  const query={select(fields){call.fields=fields;return this;},eq(...args){call.filters.push(['eq',...args]);return this;},in(...args){call.filters.push(['in',...args]);return this;},is(...args){call.filters.push(['is',...args]);return this;},maybeSingle:execute,then(resolve,reject){return execute().then(resolve,reject);}};return query;
+ };
+ const settle=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
+ const read=()=>vm.runInContext('prefetchSupportComparisons();supportComparisonRun',h.sandbox);
+ const report=()=>JSON.parse(vm.runInContext('JSON.stringify(currentSupportReport())',h.sandbox));
+ const bytes=()=>JSON.stringify([...h.storage.values]);
+ return{...h,op,task,calls,read,report,bytes,settle,release(){waiters.splice(0).forEach(resolve=>resolve());}};
+}
+test('diagnostics use two bounded protected projections and leave local, durable queue and engine untouched',async()=>{
+ const h=await diagnosticRuntime(),before=h.bytes(),local=JSON.stringify(h.local()),manual=vm.runInContext('lastManualAttempt',h.sandbox),reads=h.cloud.reads;
+ await h.read();const row=h.report().yieldChanges[0];
+ assert.equal(row.taskComparisonBasis,'FRESH_CANONICAL');assert.equal(row.workDateMatch,'MATCH');
+ assert.equal(h.calls.length,2);assert.deepEqual(h.calls.map(c=>c.table),['homesteads','tasks']);
+ assert.equal(h.calls[0].fields,'id,timezone');assert.equal(h.calls[1].fields,'id,homestead_id,deleted_at,record_id,yield_type,due_date,available_from,legacy_routine_type:recurrence_rule->>routineType');
+ assert.deepEqual(h.calls[0].filters,[['eq','id',h.homestead]]);assert.ok(h.calls[1].filters.some(f=>f[0]==='eq'&&f[1]==='homestead_id'&&f[2]===h.homestead));
+ assert.equal(h.bytes(),before);assert.equal(JSON.stringify(h.local()),local);assert.equal(h.cloud.writes.length,0);assert.equal(h.cloud.reads,reads);assert.equal(vm.runInContext('lastManualAttempt',h.sandbox),manual);
+ assert.doesNotMatch(JSON.stringify(row),new RegExp(h.task.id+'|'+h.task.record_id+'|America/New_York|2026-12-20|PRIVATE'));
+ await h.read();assert.equal(h.calls.length,2,'fresh cache does not read twice');
+ vm.runInContext('supportComparisonCache.expires=0',h.sandbox);await h.read();assert.equal(h.calls.length,4,'expired result refreshes only on deliberate request');
+});
+for(const transition of ['token','user','home','client','generation','replace-operation','mutate-payload'])test('diagnostic response is discarded after '+transition,async()=>{
+ const h=await diagnosticRuntime({hold:'tasks'}),before=h.bytes();const pending=h.read();await h.settle();
+ assert.equal(h.calls.length,2);
+ if(transition==='token')h.context.session.access_token='new-token';
+ if(transition==='user')h.context.session.user.id='new-user';
+ if(transition==='home')h.context.homesteadId=crypto.randomUUID();
+ if(transition==='client')h.context.client={};
+ if(transition==='generation')vm.runInContext('contextGeneration++',h.sandbox);
+ if(transition==='replace-operation'){h.sandbox.replacement=structuredClone(h.op);vm.runInContext('state.state.outbox=state.state.outbox.map(op=>op.id===replacement.id?replacement:op)',h.sandbox);}
+ if(transition==='mutate-payload')h.op.payload.record_id=crypto.randomUUID();
+ h.release();await pending;assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');assert.equal(h.bytes(),before);assert.equal(h.cloud.writes.length,0);
+});
+test('owner-bound cache is discarded on same-generation token changes and queue edits',async()=>{
+ const h=await diagnosticRuntime();await h.read();assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'FRESH_CANONICAL');
+ h.context.session.access_token='changed';assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');h.context.session.access_token='fixture-session';
+ h.op.payload.quantity=99;assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');
+});
+test('deadline drops late data without starting a follow-up read; duplicate opens share one pending request',async()=>{
+ const h=await diagnosticRuntime({hold:'homesteads'}),before=h.bytes(),previous=new Set(h.timers.keys());const pending=h.read();await h.settle();
+ const second=h.read();assert.equal(pending,second);assert.equal(h.calls.length,1);
+ const timeout=[...h.timers].find(([id])=>!previous.has(id));assert.ok(timeout);timeout[1]();await pending;
+ assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');h.release();await h.settle();assert.equal(h.calls.length,1);assert.equal(h.bytes(),before);assert.equal(h.cloud.writes.length,0);
+});
+test('failed reads, unknown timezone, foreign response and unsupported routes fail closed',async()=>{
+ for(const options of [{homeError:true},{taskError:true},{timezone:undefined},{timezone:'PRIVATE invalid zone'}]){
+  const h=await diagnosticRuntime(options);if(Object.hasOwn(options,'timezone')&&options.timezone===undefined)h.cloud.from=(base=>table=>{const q=base(table);if(table==='homesteads')q.maybeSingle=async()=>({data:{id:h.homestead},error:null});return q;})(h.cloud.from);
+  const before=h.bytes();await h.read();const row=h.report().yieldChanges[0];assert.equal(row.workDateMatch,'UNKNOWN');assert.equal(h.bytes(),before);assert.doesNotMatch(JSON.stringify(row),/PRIVATE/);
+ }
+ const h=await diagnosticRuntime();h.task.homestead_id='foreign';await h.read();assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');
+ const legacy=await diagnosticRuntime();legacy.op.legacyRecovery={};await legacy.read();assert.equal(legacy.calls.length,0);assert.equal(legacy.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');
 });
