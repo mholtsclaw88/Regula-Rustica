@@ -124,17 +124,18 @@ try {
   await page.evaluate(connectFixture, original);
   await page.locator('button[data-view=settings]:visible').click(); await page.locator('[data-settings-category=cloud]').click(); await page.locator('[data-account-cloud-open=accountCloudDeviceDetails]').click();
   await page.locator('#syncNow').waitFor({ state: 'visible' }); await page.waitForFunction(() => !document.querySelector('#syncNow').disabled && document.querySelector('#syncConflicts').textContent.includes('23503'));
+  // Establish the stable idle generation before opening details starts its held read.
+  // A legitimate startup busy transition must invalidate private facts, so it is
+  // tested separately rather than overlapping this bounded-cache reuse assertion.
+  await page.waitForFunction(() => window.supportStartupFixture.automaticStarted > 0
+    && window.supportStartupFixture.automaticSettled === window.supportStartupFixture.automaticStarted
+    && !document.querySelector('#syncNow').disabled);
   const summary=page.locator('#syncSupportDetails > summary');
   await summary.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('#syncSupportDetails').open);
   assert.match(await page.locator('#syncSupportSummary').textContent(),/yield-date-review-v1.*Not attempted/);
   await capture(page,'retained-rejection');
   const copy=async()=>{await page.locator('#syncCopySupport').click();return JSON.parse(await page.evaluate(()=>window.supportFixture.copied));};
   const first=await copy();assert.equal(first.yieldChanges[0].taskLinkCheck,'PROVEN_CANONICAL_TASK_CHANGE');
-  // Connection scheduling may still be in flight when controls first appear enabled.
-  // Do not arm the manual fault until the actual automatic run has settled.
-  await page.waitForFunction(() => window.supportStartupFixture.automaticStarted > 0
-    && window.supportStartupFixture.automaticSettled === window.supportStartupFixture.automaticStarted
-    && !document.querySelector('#syncNow').disabled);
   const idle = await copy();
   assert.equal(idle.activity.actionInProgress,false); assert.equal(idle.activity.engineRunning,false);
   assert.equal(idle.yieldChanges[0].attempts,1); assert.equal(await page.evaluate(()=>window.yieldFixture.calls.length),0);
