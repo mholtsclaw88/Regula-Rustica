@@ -204,7 +204,8 @@ try {
       // Release after update is fetched; the superseded request remains bounded
       // and cannot override the new controller's generation.
       raceServer.state.replyGate.release();
-      await race.page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+      // The incumbent is already activated; wait for the replacement identity.
+      await race.page.waitForFunction(() => navigator.serviceWorker.controller !== window.installationPriorController && navigator.serviceWorker.controller?.state === 'activated');
       await race.page.locator('#installationCheckAgain').click();
       await status(race.page, 'ready');
       await race.page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));

@@ -19,8 +19,8 @@ test('changed household assets bypass old caches while sign-out and recovery mod
   const onboardingVersion = 'onboarding-focus-release-v1';
   const installationVersion = 'installation-readiness-v1';
   const guidanceVersion = 'cloud-guidance-v1';
-  assert.ok(html.includes('app-bootstrap.mjs?v=yield-task-diagnostics-v1'));
-  assert.ok(worker.includes('app-bootstrap.mjs?v=yield-task-diagnostics-v1'));
+  assert.ok(html.includes('app-bootstrap.mjs?v=yield-date-review-v1'));
+  assert.ok(worker.includes('app-bootstrap.mjs?v=yield-date-review-v1'));
   for (const file of ['installation-status.mjs', 'installation-status.css']) assert.ok(worker.includes(file + '?v=' + installationVersion));
   assert.ok(bootstrap.includes('installation-status.mjs?v=' + installationVersion));
   assert.equal(html.match(/name="regula-offline-cache" content="([^"]+)"/)[1], worker.match(/const CACHE = '([^']+)'/)[1]);
@@ -32,7 +32,7 @@ test('changed household assets bypass old caches while sign-out and recovery mod
   assert.ok(html.includes('cloud-auth.css?v=' + guidanceVersion));
   for (const path of ['engine.mjs','local-state.mjs']) assert.ok(runtime.includes(path + '?v=' + recoveryVersion), path + ' must retain the current recovery release');
   for (const path of ['sync/engine.mjs','sync/local-state.mjs']) assert.ok(worker.includes(path + '?v=' + recoveryVersion), path + ' must be available offline');
-  assert.ok(bootstrap.includes('sync/runtime.mjs?v=yield-task-diagnostics-v1'));
+  assert.ok(bootstrap.includes('sync/runtime.mjs?v=yield-date-review-v1'));
   for (const path of ['sync/pending-work.mjs','chore-push-client.mjs']) assert.ok(worker.includes(path + '?v=' + signoutVersion));
 });
 
@@ -310,4 +310,61 @@ test('failed reads, unknown timezone, foreign response and unsupported routes fa
  }
  const h=await diagnosticRuntime();h.task.homestead_id='foreign';await h.read();assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');
  const legacy=await diagnosticRuntime();legacy.op.legacyRecovery={};await legacy.read();assert.equal(legacy.calls.length,0);assert.equal(legacy.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');
+});
+
+const privateText=element=>[element.textContent||'',...(element.children||[]).map(child=>typeof child==='string'?child:privateText(child))].join(' ');
+function openPrivateReview(h){h.elements.get('#syncSupportDetails').open=true;h.elements.get('#accountCloudDeviceDetails').open=true;}
+const privateDates=h=>privateText(h.elements.get('#syncPrivateDateRows'));
+test('private date facts show queued Home day and current civil Task day without entering report or storage',async()=>{
+ const h=await diagnosticRuntime();openPrivateReview(h);h.task.due_date='2026-12-21';const before=h.bytes();await h.read();
+ assert.equal(h.elements.get('#syncPrivateDateReview').hidden,false);assert.match(privateDates(h),/2026-12-20/);assert.match(privateDates(h),/2026-12-21/);
+ assert.match(privateDates(h),/Pending request: recorded day in current Homestead timezone/);assert.match(privateDates(h),/Linked Task: current scheduled day/);
+ assert.doesNotMatch(JSON.stringify(h.report()),/2026-12-20|2026-12-21|America\/New_York/);assert.equal(h.calls.length,2);assert.equal(h.bytes(),before);assert.equal(h.cloud.writes.length,0);
+ let copied;h.navigator.clipboard={writeText(text){copied=text;return Promise.resolve();}};
+ h.elements.get('#syncCopySupport').dispatchEvent(new Event('click'));assert.ok(copied,'clipboard called synchronously');assert.doesNotMatch(copied,/2026-12-20|2026-12-21|America\/New_York/);
+ await h.settle();const textarea=h.elements.get('#syncSupportCopyText');textarea.focus=()=>{};textarea.select=()=>{};
+ h.navigator.clipboard={writeText(){return Promise.reject(Error('PRIVATE clipboard error'));}};h.elements.get('#syncCopySupport').dispatchEvent(new Event('click'));await h.settle();
+ assert.equal(textarea.hidden,false);assert.doesNotMatch(textarea.value,/2026-12-20|2026-12-21|America\/New_York|PRIVATE/);assert.equal(h.bytes(),before);assert.equal(h.calls.length,2);
+});
+test('private civil dates distinguish known absence from unknown fields and never invent today',async()=>{
+ const none=await diagnosticRuntime();openPrivateReview(none);none.task.due_date=null;none.task.available_from=null;await none.read();assert.match(privateDates(none),/No scheduled day/);assert.match(privateDates(none),/2026-12-20/);
+ const unknown=await diagnosticRuntime({homeError:true});openPrivateReview(unknown);await unknown.read();assert.match(privateDates(unknown),/Unavailable/);assert.doesNotMatch(privateDates(unknown),/No scheduled day|Today/);
+ const missing=await diagnosticRuntime();openPrivateReview(missing);delete missing.task.available_from;delete missing.task.due_date;await missing.read();assert.doesNotMatch(privateDates(missing),/No scheduled day|Today/);
+});
+for(const transition of ['token','user','home','client','generation','replace-operation','mutate-payload','busy'])test('visible private facts clear before rendering after '+transition,async()=>{
+ const h=await diagnosticRuntime();openPrivateReview(h);await h.read();assert.match(privateDates(h),/2026-12-20/);const before=h.bytes();
+ if(transition==='token')h.context.session.access_token='changed';
+ if(transition==='user')h.context.session.user.id='changed';
+ if(transition==='home')h.context.homesteadId=crypto.randomUUID();
+ if(transition==='client')h.context.client={};
+ if(transition==='generation')vm.runInContext('contextGeneration++',h.sandbox);
+ if(transition==='replace-operation'){h.sandbox.replacement=structuredClone(h.op);vm.runInContext('state.state.outbox=state.state.outbox.map(op=>op.id===replacement.id?replacement:op)',h.sandbox);}
+ if(transition==='mutate-payload')h.op.payload.occurred_at='2026-12-21T11:00:00Z';
+ if(transition==='busy')vm.runInContext('actionInProgress=true',h.sandbox);
+ vm.runInContext('renderSupportDetails()',h.sandbox);assert.doesNotMatch(privateDates(h),/2026-12-20/);assert.doesNotMatch(JSON.stringify(h.report()),/2026-12-20/);assert.equal(h.bytes(),before);
+});
+for(const transition of ['details-close','dialog-close','hidden','pagehide','pageshow','focus','expiry'])test('private DOM is erased on '+transition,async()=>{
+ const h=await diagnosticRuntime();openPrivateReview(h);await h.read();assert.match(privateDates(h),/2026-12-20/);const before=h.bytes();
+ if(transition==='details-close'){h.elements.get('#syncSupportDetails').open=false;h.elements.get('#syncSupportDetails').dispatchEvent(new Event('toggle'));}
+ if(transition==='dialog-close')h.elements.get('#accountCloudDeviceDetails').dispatchEvent(new Event('close'));
+ if(transition==='hidden'){h.sandbox.document.visibilityState='hidden';h.sandbox.document.dispatchEvent(new Event('visibilitychange'));}
+ if(['pagehide','pageshow','focus'].includes(transition))h.window.dispatchEvent(new Event(transition));
+ if(transition==='expiry'){const id=vm.runInContext('privateDateExpiryTimer',h.sandbox);h.timers.get(id)();}
+ assert.equal(h.elements.get('#syncPrivateDateReview').hidden,true);assert.equal(privateDates(h).trim(),'');assert.equal(h.bytes(),before);assert.equal(h.cloud.writes.length,0);
+});
+test('private facts from an in-flight read cannot repopulate a closed or hidden view',async()=>{
+ const h=await diagnosticRuntime({hold:'tasks'});openPrivateReview(h);const pending=h.read();await h.settle();h.elements.get('#syncSupportDetails').open=false;h.elements.get('#syncSupportDetails').dispatchEvent(new Event('toggle'));h.release();await pending;
+ assert.equal(privateDates(h).trim(),'');assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'UNKNOWN');
+});
+test('ready private cache is invalidated by busy and cannot replay at idle without a fresh read',async()=>{
+ const h=await diagnosticRuntime();openPrivateReview(h);await h.read();assert.match(privateDates(h),/2026-12-20/);const before=h.bytes();
+ vm.runInContext('actionInProgress=true;renderSupportDetails()',h.sandbox);assert.equal(privateDates(h).trim(),'');assert.equal(h.report().yieldChanges[0].recordMatch,'MATCH','enum-only snapshot remains available');
+ vm.runInContext('actionInProgress=false;renderSupportDetails()',h.sandbox);assert.doesNotMatch(privateDates(h),/2026-12-20/);assert.equal(h.calls.length,2);
+ await h.read();assert.equal(h.calls.length,4);assert.match(privateDates(h),/2026-12-20/);assert.equal(h.bytes(),before);
+});
+test('held private read crossing busy is rejected privately even after idle',async()=>{
+ const h=await diagnosticRuntime({hold:'tasks'});openPrivateReview(h);const before=h.bytes(),pending=h.read();await h.settle();
+ vm.runInContext('actionInProgress=true;renderSupportDetails()',h.sandbox);h.release();await pending;
+ assert.equal(privateDates(h).trim(),'');assert.equal(h.report().yieldChanges[0].taskComparisonBasis,'FRESH_CANONICAL','copied enum contract is independent');
+ vm.runInContext('actionInProgress=false;renderSupportDetails()',h.sandbox);assert.doesNotMatch(privateDates(h),/2026-12-20/);assert.equal(h.bytes(),before);
 });

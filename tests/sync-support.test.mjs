@@ -105,3 +105,8 @@ test('legacy fallback type and explicit timezone offsets follow the documented s
  h.task.legacy_routine_type='egg_collection';assert.equal(yieldTaskComparison(h).yieldTypeMatch,'MISMATCH');
  h.task.record_id=h.task.record_id.toUpperCase();assert.equal(yieldTaskComparison(h).recordMatch,'MATCH');
 });
+test('private sibling date model is never serialized by the report allowlist',()=>{
+ const h=comparisonFixture(),comparison=yieldTaskComparison(h);
+ const input={state:{outbox:[h.operation]},taskComparisons:[{operation:h.operation,comparison,privateRows:{recordedDay:'2054-04-17',scheduledDay:'2054-04-18',name:'PRIVATE LOCAL LABEL',timezone:'PRIVATE ZONE'}}]};
+ assert.doesNotMatch(JSON.stringify(syncSupportReport(input)),/2054|PRIVATE|recordedDay|scheduledDay|privateRows|timezone/);
+});
